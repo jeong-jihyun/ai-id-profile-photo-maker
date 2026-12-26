@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { layout } from "../lib/print.ts";
 import { COMP, faceFrom, frame, cropBox, PRESETS, startFace, clampFace, turnFace, type PresetKey } from "../lib/crop.ts";
 import { checkPixels } from "../lib/quality.ts";
 import { setDpi } from "../lib/dpi.ts";
@@ -137,4 +138,11 @@ test("잡티 옆을 눌러도 잡티 자리를 찾아 지우고, 옷·머리카�
   assert.ok(s && Math.hypot(s.x - 84, s.y - 78) < 1.5, JSON.stringify(s));
   heal(im, [s], 400, f); assert.ok(Math.abs(im.data[(78 * 160 + 84) * 4] - 200) < 4);
   assert.equal(snapSpot(skin(160, 160, () => 30), 80, 80, f), null);
+});
+test("4×6 인화지에 3×4는 9장, 3.5×4.5는 8장이 겹치지 않고 여백 안에 들어간다", () => {
+  for (const [p, n] of [[PRESETS.r34, 9], [PRESETS.p35, 8]] as const) {
+    const s = layout(p.w, p.h); assert.equal(s.n, n); assert.equal(s.w * s.h, 1200 * 1800);
+    s.cells.forEach((a, i) => { assert.ok(a.x >= 35 && a.y >= 35 && a.x + p.w <= s.w - 35 && a.y + p.h <= s.h - 35);
+      s.cells.slice(i + 1).forEach((b) => assert.ok(Math.abs(a.x - b.x) >= p.w + 20 || Math.abs(a.y - b.y) >= p.h + 20)); });
+  }
 });

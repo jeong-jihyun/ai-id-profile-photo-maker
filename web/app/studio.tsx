@@ -1,14 +1,16 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clampFace, COMP, faceFrom, frame, PRESETS, startFace, type Box, type Fit, type PresetKey } from "@/lib/crop";
-import { AMT, autoFace, compose, cropOf, FIXES, LAYS, moodBg, MOODS, NONE, on, output, paint, prepare, QUICK, thumb, toPhoto, toScene, zoomBox, type Cut, type FixKey, type Lay, type Look, type Mine, type MoodKey, type Scene } from "@/lib/look";
+import { AMT, autoFace, compose, cropOf, FIXES, LAYS, moodBg, MOODS, NONE, on, output, pack, paint, prepare, QUICK, thumb, toPhoto, toScene, unpack, zoomBox, type Cut, type FixKey, type Lay, type Look, type Mine, type MoodKey, type Scene } from "@/lib/look";
 import Camera from "./camera";
+import { layout } from "@/lib/print";
+import { clearWorks, dropWork, listWorks, MAX_WORKS, putWork, type Work } from "@/lib/works";
 import { snapSpot, type Spot } from "@/lib/retouch";
-import { loadPhoto, makeCanvas, PhotoError, toFile, turn, type Photo } from "@/lib/photo";
+import { blobOf, fitFile, loadPhoto, makeCanvas, PhotoError, toFile, turn, type Photo } from "@/lib/photo";
 
-type View = "home" | "camera" | "check" | "edit" | "result" | "help";
-const VIEWS: View[] = ["home", "camera", "check", "edit", "result", "help"];
-const NEEDS_PHOTO: View[] = ["check", "edit", "result"];
+type View = "home" | "camera" | "check" | "edit" | "result" | "print" | "works" | "help";
+const VIEWS: View[] = ["home", "camera", "check", "edit", "result", "print", "works", "help"];
+const NEEDS_PHOTO: View[] = ["check", "edit", "result", "print"];
 const STEPS: [View, string][] = [["check", "사진 확인"], ["edit", "꾸미기"], ["result", "저장"]];
 type SampleKey = "w" | "m";
 /** 예시 사진은 AI로 만든 가상 인물 */
@@ -38,6 +40,7 @@ export default function Studio() {
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const has = useRef(false);
+  const shotId = useRef(""); // 내 작업에서 같은 사진을 알아보는 이름
   const run = useRef(0);
 
   const go = useCallback((v: View, replace = false) => {
@@ -66,7 +69,7 @@ export default function Studio() {
       if (id !== run.current) return;
       setLook((l) => ({ ...l, keepBg: false })); setCuts([null, null]);
       if (!(await analyse(p, null, id))) return;
-      setCustom(null); setLook((l) => ({ ...l, cp: COMP }));
+      setCustom(null); setLook((l) => ({ ...l, cp: COMP })); shotId.current = "";
       has.current = true; setPhoto(p); go(to, replace);
     } catch (e) {
       if (id !== run.current) return;
@@ -115,7 +118,7 @@ export default function Studio() {
     };
     const demo = new URLSearchParams(window.location.search).get("demo") as View | null; // 화면 점검용
     if (demo && NEEDS_PHOTO.includes(demo)) void sample("w", demo, true);
-    else if (demo === "help" || demo === "camera") go(demo, true);
+    else if (demo === "help" || demo === "camera" || demo === "works") go(demo, true);
     else read();
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
@@ -179,12 +182,35 @@ export default function Studio() {
     setCustom(b); void redo(photo, guess, () => go("edit"), b);
   };
 
+  /** 지금 모습을 내 작업에 넣는다. 같은 사진·규격·마무리는 새 모습으로 바꾼다 */
+  const remember = async (out: HTMLCanvasElement) => {
+    if (!photo || !scene) return;
+    try {
+      if (!shotId.current) shotId.current = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const k = Math.min(1, 360 / Math.max(out.width, out.height)), t = makeCanvas(out.width * k, out.height * k); t.g.drawImage(out, 0, 0, t.c.width, t.c.height);
+      const [th, ph, sc, cs] = await Promise.all([blobOf(t.c), blobOf(photo.canvas), pack(scene), Promise.all(cuts.map(async (c) => (c ? { scene: await pack(c.scene), spots: c.spots } : null)))]);
+      const ok = await putWork({ id: `${shotId.current}|${preset}|${look.lay}`, t: Date.now(), preset, name: moodName(look, mine), thumb: th, photo: ph, photoName: photo.name, look, custom, found, scene: sc, cuts: cs });
+      if (!ok) setMsg(`내 작업이 가득 차서(${MAX_WORKS}개) 보관하지 못했어요. 안 쓰는 작업을 지워 주세요`);
+    } catch (e) { console.warn("내 작업 보관 실패", e); setMsg("파일은 저장했지만, 이 브라우저의 내 작업에는 넣지 못했어요"); }
+  };
+  const reopen = async (w: Work) => {
+    const id = ++run.current; setError(""); setBusy("작업을 여는 중이에요"); await paint();
+    try {
+      const [p, sc, cs] = await Promise.all([loadPhoto(w.photo, w.photoName), unpack(w.scene), Promise.all(w.cuts.map(async (c) => (c ? { scene: await unpack(c.scene), spots: c.spots } : null)))]);
+      if (id !== run.current) return;
+      const l = w.look, saved = /^m\d/.test(l.mood) && JSON.stringify(mine[+l.mood.slice(1)]?.bg) !== JSON.stringify(l.bg);
+      setPhoto(p); setScene(sc); setCuts(cs); setCustom(w.custom); setFound(w.found); setPreset(w.preset); setShot(false); setLook(saved ? { ...l, mood: "my" } : l);
+      shotId.current = w.id.split("|")[0]; has.current = true; go("edit");
+    } catch (e) { console.warn(e); if (id === run.current) setError("이 작업을 열지 못했어요. 브라우저가 보관한 사진을 지웠을 수 있어요."); }
+    finally { if (id === run.current) setBusy(""); }
+  };
+
   const choose = () => input.current?.click();
 
   return <>
     <header><div className="wrap">
       <button className="brand" onClick={() => go("home")} aria-label="portrait.studio 처음으로">portrait<i>.</i>studio</button>
-      <nav><button onClick={() => go("help")} aria-current={view === "help" ? "page" : undefined}>도움말</button></nav>
+      <nav><button onClick={() => go("works")} aria-current={view === "works" ? "page" : undefined}>내 작업</button><button onClick={() => go("help")} aria-current={view === "help" ? "page" : undefined}>도움말</button></nav>
     </div></header>
     <main className={`wrap${over ? " drop" : ""}`}>
       <input ref={input} className="file" type="file" tabIndex={-1} aria-label="사진 파일" accept="image/*,.heic,.heif"
@@ -193,12 +219,14 @@ export default function Studio() {
       {view === "camera" && <Camera done={(b) => { setShot(true); void open(b, "촬영한 사진", "check", true); }} pick={choose} />}
       {view === "home" && <Home choose={choose} camera={() => go("camera")} sample={(k) => void sample(k)} back={photo ? () => go("check") : undefined} />}
       {view === "help" && <Help />}
+      {view === "works" && <Works open={(w) => void reopen(w)} choose={choose} say={setMsg} />}
       {photo && NEEDS_PHOTO.includes(view) && <>
-        <ol className="steps">{STEPS.map(([v, n]) => <li key={v} aria-current={v === view ? "step" : undefined}>{n}</li>)}</ol>
+        <ol className="steps">{STEPS.map(([v, n]) => <li key={v} aria-current={v === (view === "print" ? "result" : view) ? "step" : undefined}>{n}</li>)}</ol>
         {view === "check" && scene && area && <Check revive={kept ? revive : undefined} photo={photo} box={area.box} auto={cropOf(photo, scene, preset, !look.keepBg, null).box} fill={look.bg.c} found={found} shot={shot} preset={preset} setPreset={setPreset} setBox={setCustom} choose={shot ? () => go("camera") : choose}
           next={checked} turn={() => { setCustom(null); void redo(turn(photo), null); }} reset={() => setCustom(null)} />}
         {view === "edit" && scene && <Edit scene={scene} fit={custom ? "none" : area?.fit ?? "none"} look={styled} setLook={setLook} preset={preset} setPreset={setPreset} cuts={cuts} addCut={(i, f) => void addCut(i, f, f.name)} dropCut={(i) => setCuts((c) => c.map((q, n) => (n === i ? null : q)))} mine={mine} keepMine={keepMine} say={setMsg} prev={() => go("check")} next={() => go("result")} />}
-        {view === "result" && scene && <Result key={preset} scene={scene} fit={custom ? "none" : area?.fit ?? "none"} look={styled} cuts={cuts} name={moodName(look, mine)} preset={preset} back={() => go("edit")} fresh={choose} say={setMsg} fail={setError} />}
+        {view === "result" && scene && <Result key={preset} scene={scene} fit={custom ? "none" : area?.fit ?? "none"} look={styled} cuts={cuts} name={moodName(look, mine)} preset={preset} back={() => go("edit")} fresh={choose} say={setMsg} fail={setError} keep={(c) => void remember(c)} print={PRESETS[preset].cm && look.lay !== "three" ? () => go("print") : undefined} />}
+        {view === "print" && scene && <Print scene={scene} look={styled} preset={preset} back={() => go("result")} say={setMsg} fail={setError} keep={() => void remember(output(scene, styled, preset, false, cuts).c)} />}
       </>}
     </main>
     {busy && <div className="busy" role="status">{busy}</div>}
@@ -531,63 +559,137 @@ function Compare({ a, b }: { a: HTMLCanvasElement; b: HTMLCanvasElement }) {
   return <div className="cmp"><canvas ref={ref} role="img" aria-label="전후 비교" /><input type="range" min={0} max={100} value={v} aria-label="전후 비교 위치" onChange={(e) => setV(+e.target.value)} /><span>전</span><span>후</span></div>;
 }
 
-function Result({ scene, fit, look, cuts, name, preset, back, fresh, say, fail }: { scene: Scene; fit: Fit; look: Look; cuts: Cut[]; name: string; preset: PresetKey; back(): void; fresh(): void; say(m: string): void; fail(m: string): void }) {
-  const [res] = useState(() => ({ o: output(scene, look, preset, false, cuts), a: output(scene, look, preset, true, cuts).c }));
-  const { o, a } = res, { c: out } = o, p = PRESETS[preset], note = fitNote(o.fit === "none" ? { ...o, fit } : o, look.cp);
-  const [fmt, setFmt] = useState<Fmt>("image/jpeg");
-  const [file, setFile] = useState<File | null>(null);
+const LIMITS: [number, string][] = [[0, "제한 없음"], [100, "100KB 이하"], [50, "50KB 이하"], [30, "30KB 이하"]];
+const today = () => { const d = new Date(); return `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`; };
+
+/** 저장·보내기 단추. 저장하면 내 작업에도 넣는다(끌 수 있다) */
+function SaveBox({ file, label, say, fail, keep }: { file: File | null; label: string; say(m: string): void; fail(m: string): void; keep(): void }) {
   const [share, setShare] = useState(false);
   const [kakao, setKakao] = useState("");
+  const [store, setStore] = useState(true);
   useEffect(() => { if (/KAKAOTALK/i.test(navigator.userAgent)) setKakao(`kakaotalk://web/openExternal?url=${encodeURIComponent(window.location.origin)}`); }, []);
-  useEffect(() => {
-    let live = true;
-    const d = new Date(), day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
-    setFile(null);
-    toFile(out, fmt, `프로필_${p.file}${look.lay === "one" ? "" : look.lay === "three" ? "_세컷" : "_테두리"}_${day}.${fmt === "image/png" ? "png" : "jpg"}`)
-      .then((f) => { if (!live) return; setFile(f); setShare(!!navigator.canShare?.({ files: [f] })); })
-      .catch((e) => live && fail(e instanceof PhotoError ? e.message : "사진 파일을 만들지 못했어요."));
-    return () => { live = false; };
-  }, [out, fmt, p, fail, look.lay]);
+  useEffect(() => { try { setStore(localStorage.getItem("keep") !== "0"); } catch { /* 저장이 막힌 브라우저 */ } }, []);
+  useEffect(() => { setShare(!!file && !!navigator.canShare?.({ files: [file] })); }, [file]);
   const save = () => {
     if (!file) return;
     const url = URL.createObjectURL(file), l = document.createElement("a");
     l.href = url; l.download = file.name; document.body.append(l); l.click(); l.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    say("저장을 시작했어요. '다운로드' 폴더를 확인해 주세요");
+    say("저장을 시작했어요. '다운로드' 폴더를 확인해 주세요"); if (store) keep();
   };
   const send = async () => {
     if (!file) return;
-    try { await navigator.share({ files: [file] }); }
+    try { await navigator.share({ files: [file] }); if (store) keep(); }
     catch (e) { if ((e as Error).name !== "AbortError") fail("공유하지 못했어요. '이 기기에 저장'을 눌러 주세요."); }
   };
+  return <>
+    {kakao && <div className="warn">카카오톡 안에서는 저장이 안 될 수 있어요. <a href={kakao}>다른 브라우저로 열기</a></div>}
+    <label className="card keep"><span><b>내 작업에도 보관</b><small>이 기기의 브라우저에만 남아요. 함께 쓰는 기기라면 꺼 두세요.</small></span><input type="checkbox" role="switch" checked={store} onChange={(e) => { setStore(e.target.checked); try { localStorage.setItem("keep", e.target.checked ? "1" : "0"); } catch { /* 저장이 막힌 브라우저 */ } }} /></label>
+    <button className="btn" onClick={save} disabled={!file}>{label}</button>
+    {share && <button className="btn s" onClick={() => void send()}>사진첩·다른 앱으로 보내기</button>}
+  </>;
+}
+
+function Result({ scene, fit, look, cuts, name, preset, back, fresh, say, fail, keep, print }: { scene: Scene; fit: Fit; look: Look; cuts: Cut[]; name: string; preset: PresetKey; back(): void; fresh(): void; say(m: string): void; fail(m: string): void; keep(c: HTMLCanvasElement): void; print?: () => void }) {
+  const [res] = useState(() => ({ o: output(scene, look, preset, false, cuts), a: output(scene, look, preset, true, cuts).c }));
+  const { o, a } = res, { c: out } = o, p = PRESETS[preset], note = fitNote(o.fit === "none" ? { ...o, fit } : o, look.cp);
+  const [fmt, setFmt] = useState<Fmt>("image/jpeg");
+  const [lim, setLim] = useState(0);
+  const [got, setGot] = useState<{ file: File; fits: boolean; q: number } | null>(null);
+  useEffect(() => {
+    let live = true;
+    const f = `프로필_${p.file}${look.lay === "one" ? "" : look.lay === "three" ? "_세컷" : "_테두리"}_${today()}`;
+    setGot(null);
+    (fmt === "image/png" ? toFile(out, fmt, `${f}.png`).then((file) => ({ file, fits: true, q: 1 })) : fitFile(out, `${f}.jpg`, lim))
+      .then((g) => { if (live) setGot(g); })
+      .catch((e) => live && fail(e instanceof PhotoError ? e.message : "사진 파일을 만들지 못했어요."));
+    return () => { live = false; };
+  }, [out, fmt, lim, p, fail, look.lay]);
   return <div className="two">
     <div className="stick"><div className="stage"><Compare a={a} b={out} /></div><p className="sm" style={{ textAlign: "center" }}>사진을 좌우로 밀어 전후를 비교하세요</p></div>
     <div>
-      <div className="card"><div className="btw"><h2 style={{ margin: 0 }}>{p.name}{look.lay !== "one" && ` · ${LAYS[look.lay].name}`}</h2><b>{file ? `${Math.ceil(file.size / 1024)}KB` : "…"}</b></div>
-        <p className="sm" style={{ margin: "4px 0 0" }}>{out.width} × {out.height} 픽셀{preset !== "sns" && look.lay !== "three" && ` · 인쇄하면 ${preset === "r34" ? "3 × 4" : "3.5 × 4.5"}cm`} · {name} · 보정 {look.amt}%</p></div>
+      <div className="card"><div className="btw"><h2 style={{ margin: 0 }}>{p.name}{look.lay !== "one" && ` · ${LAYS[look.lay].name}`}</h2><b>{got ? `${Math.ceil(got.file.size / 1024)}KB` : "…"}</b></div>
+        <p className="sm" style={{ margin: "4px 0 0" }}>{out.width} × {out.height} 픽셀{p.cm && look.lay !== "three" && ` · 인쇄하면 ${p.cm}cm`} · {name} · 보정 {look.amt}%</p></div>
       <div className="card"><h2>파일 종류</h2><div className="opts n2">
         <button aria-pressed={fmt === "image/jpeg"} onClick={() => setFmt("image/jpeg")}>JPG<small>대부분 이걸로 충분해요</small></button>
-        <button aria-pressed={fmt === "image/png"} onClick={() => setFmt("image/png")}>PNG<small>더 크고 손실 없음</small></button></div></div>
+        <button aria-pressed={fmt === "image/png"} onClick={() => { setFmt("image/png"); setLim(0); }}>PNG<small>더 크고 손실 없음</small></button></div></div>
+      <div className="card"><h2>파일 용량</h2><div className="opts n2">{LIMITS.map(([k, t]) => <button key={k} aria-pressed={k === lim} onClick={() => { setLim(k); if (k) setFmt("image/jpeg"); }}>{t}</button>)}</div>
+        <p className={`sm${got && !got.fits ? " no" : ""}`} role="status" style={{ margin: "10px 0 0" }}>{!lim ? "가장 좋은 화질로 저장해요. 제출하는 곳에 용량 제한이 있으면 골라 주세요." : !got ? "용량을 맞추는 중이에요" : !got.fits ? `이 크기로는 ${lim}KB에 맞출 수 없어요. 한 컷이나 더 작은 규격을 골라 주세요.` : got.q < 0.5 ? "용량은 맞췄지만 화질이 조금 거칠어 보일 수 있어요." : "화질을 최대한 지키면서 용량을 맞췄어요."}</p></div>
       {note && <div className="warn">{note}</div>}
-      {kakao && <div className="warn">카카오톡 안에서는 저장이 안 될 수 있어요. <a href={kakao}>다른 브라우저로 열기</a></div>}
       <div className="warn">여권·신분증 제출용으로는 쓸 수 없어요. 이력서도 보정을 받지 않는 곳이 있으니 제출처 기준을 먼저 확인하세요.</div>
-      <button className="btn" onClick={save} disabled={!file}>이 기기에 저장</button>
-      {share && <button className="btn s" onClick={() => void send()}>사진첩·다른 앱으로 보내기</button>}
+      <SaveBox file={got?.fits ? got.file : null} label="이 기기에 저장" say={say} fail={fail} keep={() => keep(out)} />
+      {print && <button className="btn w" onClick={print}>4×6 인화지에 여러 장 배치</button>}
       <div className="row" style={{ marginTop: 10 }}><button className="btn w" onClick={back}>다시 꾸미기</button><button className="btn w" onClick={fresh}>새 사진</button></div>
     </div>
   </div>;
+}
+
+/** 4×6 인화지 한 장에 같은 사진을 여러 장 놓는다 */
+function Print({ scene, look, preset, back, say, fail, keep }: { scene: Scene; look: Look; preset: PresetKey; back(): void; say(m: string): void; fail(m: string): void; keep(): void }) {
+  const [size, setSize] = useState<PresetKey>(PRESETS[preset].cm ? preset : "r34");
+  const [cut, setCut] = useState(true);
+  const [file, setFile] = useState<File | null>(null);
+  const p = PRESETS[size], one = useMemo(() => output(scene, look.lay === "three" ? { ...look, lay: "one" } : look, size).c, [scene, look, size]);
+  const { c, n } = useMemo(() => {
+    const s = layout(p.w, p.h), { c, g } = makeCanvas(s.w, s.h);
+    g.fillStyle = "#fff"; g.fillRect(0, 0, s.w, s.h);
+    for (const q of s.cells) { g.drawImage(one, q.x, q.y); if (cut) { g.strokeStyle = "#9aa3b5"; g.lineWidth = 2; g.setLineDash([12, 8]); g.strokeRect(q.x - 1, q.y - 1, p.w + 2, p.h + 2); } }
+    return { c, n: s.n };
+  }, [one, p, cut]);
+  useEffect(() => {
+    let live = true; setFile(null);
+    toFile(c, "image/jpeg", `프로필_인화4x6_${p.file}_${n}장_${today()}.jpg`).then((f) => { if (live) setFile(f); }).catch(() => live && fail("인화용 파일을 만들지 못했어요."));
+    return () => { live = false; };
+  }, [c, n, p, fail]);
+  return <div className="two">
+    <div className="stick"><div className="stage"><View2 src={c} label={`4×6 인화지에 사진 ${n}장`} /></div></div>
+    <div><h1>한 장에 {n}장이 들어가요</h1><p className="sub">편의점이나 사진관에서 4×6 사진 한 장으로 뽑아 자르면 됩니다.</p>
+      <div className="card"><h2>사진 크기</h2><div className="opts n2">{(Object.keys(PRESETS) as PresetKey[]).filter((k) => PRESETS[k].cm).map((k) => <button key={k} aria-pressed={k === size} onClick={() => setSize(k)}>{PRESETS[k].cm} cm</button>)}</div></div>
+      <label className="card keep"><b>자르는 선 표시</b><input type="checkbox" role="switch" checked={cut} onChange={(e) => setCut(e.target.checked)} /></label>
+      <div className="warn">인쇄할 때 ‘용지에 맞춤’을 끄고 실제 크기(100%)로 뽑아야 크기가 맞아요. 인화하는 곳에 따라 1~2mm 다를 수 있으니, 중요한 제출용이면 한 장만 먼저 뽑아 재 보세요.</div>
+      <SaveBox file={file} label="인화용 파일 저장" say={say} fail={fail} keep={keep} />
+      <button className="btn w" onClick={back}>돌아가기</button></div>
+  </div>;
+}
+
+function Works({ open, choose, say }: { open(w: Work): void; choose(): void; say(m: string): void }) {
+  const [list, setList] = useState<(Work & { url: string })[] | null>(null);
+  const [bad, setBad] = useState(false);
+  const [sure, setSure] = useState(""); // 한 번 더 눌러야 지운다
+  const urls = useRef<string[]>([]);
+  const read = useCallback(async () => {
+    try { const l = (await listWorks()).map((w) => ({ ...w, url: URL.createObjectURL(w.thumb) })); urls.current.forEach((u) => URL.revokeObjectURL(u)); urls.current = l.map((w) => w.url); setList(l); }
+    catch { setBad(true); }
+  }, []);
+  useEffect(() => { void read(); return () => { urls.current.forEach((u) => URL.revokeObjectURL(u)); urls.current = []; }; }, [read]);
+  useEffect(() => { if (!sure) return; const t = setTimeout(() => setSure(""), 4000); return () => clearTimeout(t); }, [sure]);
+  const del = async (id: string) => {
+    if (sure !== id) return setSure(id);
+    setSure("");
+    try { if (id === "all") await clearWorks(); else await dropWork(id); await read(); say("지웠어요"); } catch { say("지우지 못했어요. 다시 눌러 주세요"); }
+  };
+  return <><h1>내 작업</h1><p className="sub">이 기기의 브라우저에만 보관돼요. 브라우저 기록을 지우거나 오래 쓰지 않으면 사라질 수 있으니, 필요한 사진은 파일로 저장해 두세요.</p>
+    {bad && <div className="warn">이 브라우저에서는 작업을 보관할 수 없어요. 시크릿 모드라면 일반 창에서 열어 주세요.</div>}
+    {list && !list.length && <div className="card"><p style={{ marginTop: 0 }}>아직 보관한 작업이 없어요. 사진을 꾸미고 저장하면 여기에 모입니다.</p><button className="btn" onClick={choose}>사진 고르기</button></div>}
+    {!!list?.length && <><div className="grid">{list.map((w) => { const d = new Date(w.t); return <div className="card" key={w.id}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={w.url} alt={`${PRESETS[w.preset].name} ${w.name}`} /><b>{PRESETS[w.preset].name}</b><div className="sm">{w.look.lay !== "one" && `${LAYS[w.look.lay].name} · `}{w.name}<br />{d.getMonth() + 1}월 {d.getDate()}일 {String(d.getHours()).padStart(2, "0")}:{String(d.getMinutes()).padStart(2, "0")}</div>
+      <div className="row"><button onClick={() => open(w)}>열기</button><button className="del" onClick={() => void del(w.id)}>{sure === w.id ? "정말요?" : "삭제"}</button></div></div>; })}</div>
+      <p className="sm">{list.length}개 보관 중 · {MAX_WORKS}개까지</p>
+      <button className="btn w" onClick={() => void del("all")}>{sure === "all" ? "한 번 더 누르면 모두 지워요" : "모두 지우기"}</button></>}
+  </>;
 }
 
 function Help() {
   return <><h1>도움말</h1><div className="two">
     <div>
       <div className="card"><h2>잘 나오는 사진</h2><p>밝은 곳에서 정면을 보고, 머리 위와 어깨 옆에 여유를 두고 찍으세요. 벽과 옷 색이 다르면 배경이 더 깔끔하게 지워집니다. 짧은 쪽이 600픽셀보다 큰 사진이 좋습니다.</p></div>
-      <div className="card"><h2>지금 되는 것</h2><p>배경 지우기와 분위기 배경 7종, 얼굴 화사하게, 잡티·흉터·다크서클 정리, 배경·조명·구도 직접 연출, 세 컷과 흰 테두리, 안내선 촬영, 규격에 맞춰 저장하기가 됩니다. 용량 맞추기와 인화지 배치는 준비하고 있습니다.</p></div>
+      <div className="card"><h2>지금 되는 것</h2><p>배경 지우기와 분위기 배경 7종, 얼굴 화사하게, 잡티·흉터·다크서클 정리, 배경·조명·구도 직접 연출, 세 컷과 흰 테두리, 안내선 촬영, 규격과 용량에 맞춰 저장하기, 4×6 인화지 배치, 내 작업 보관이 됩니다.</p></div>
       <div className="card"><h2>카메라가 안 켜져요</h2><p>주소창 옆 자물쇠(또는 설정) 표시를 눌러 카메라를 허용으로 바꾸고 새로고침하세요. 그래도 안 되면 촬영 화면의 ‘폰 카메라로 찍기’를 누르세요.</p></div>
       <div className="card"><h2>저장한 사진이 안 보여요</h2><p>안드로이드는 내 파일의 다운로드 폴더에, 아이폰은 파일 앱의 다운로드에 들어갑니다. 사진첩에 넣으려면 ‘사진첩·다른 앱으로 보내기’를 누르세요.</p></div>
     </div>
     <div>
-      <div className="card"><h2>내 사진은 어디로 가나요</h2><p>어디로도 가지 않습니다. 얼굴 찾기, 배경 지우기, 보정을 모두 이 기기의 브라우저에서 처리하고, 창을 닫으면 사진도 사라집니다. 처음 한 번 AI 파일을 내려받을 뿐, 사진을 보내지는 않습니다.</p></div>
+      <div className="card"><h2>내 사진은 어디로 가나요</h2><p>어디로도 가지 않습니다. 얼굴 찾기, 배경 지우기, 보정을 모두 이 기기의 브라우저에서 처리합니다. 저장할 때 ‘내 작업에도 보관’을 켜 두면 이 기기의 브라우저에 남고, 내 작업에서 언제든 지울 수 있습니다. 꺼 두면 창을 닫을 때 사라집니다. 처음 한 번 AI 파일을 내려받을 뿐, 사진을 보내지는 않습니다.</p></div>
       <div className="card"><h2>하지 않는 것</h2><p>얼굴형, 눈 크기, 옷은 바꾸지 않습니다. 새 얼굴을 만들어 내지도 않습니다. 점은 본인의 특징이라 자동으로 지우지 않고 남겨 둡니다.</p></div>
       <div className="card"><h2>여권 사진으로 써도 되나요</h2><p>안 됩니다. 이 앱은 여권·신분증 규격을 확인해 주지 않습니다. 3.5×4.5도 연습용입니다.</p></div>
     </div>

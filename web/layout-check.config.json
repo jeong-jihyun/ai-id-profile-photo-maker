@@ -6,6 +6,8 @@
     "/?demo=check",
     "/?demo=edit",
     "/?demo=result",
+    "/?demo=print",
+    "/?demo=works",
     "/?demo=help"
   ],
   "sizes": [

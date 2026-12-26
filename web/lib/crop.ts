@@ -1,12 +1,12 @@
 export type Box = { x: number; y: number; w: number; h: number };
 export type PresetKey = "sns" | "r34" | "p35";
-export type Preset = { name: string; note: string; w: number; h: number; head: number; file: string };
+export type Preset = { name: string; note: string; w: number; h: number; head: number; file: string; /** 인쇄 크기 */ cm?: string };
 
 /** head: 머리(머리 끝~턱)가 사진 세로에서 차지하는 비율. 파이썬 profilephoto/make.py 와 같은 값. */
 export const PRESETS: Record<PresetKey, Preset> = {
   sns: { name: "SNS 정사각형", note: "800 × 800", w: 800, h: 800, head: 0.45, file: "SNS" },
-  r34: { name: "이력서 3×4", note: "354 × 472", w: 354, h: 472, head: 0.55, file: "이력서3x4" },
-  p35: { name: "3.5×4.5", note: "연습용", w: 413, h: 531, head: 0.6, file: "3.5x4.5" },
+  r34: { name: "이력서 3×4", note: "354 × 472", w: 354, h: 472, head: 0.55, file: "이력서3x4", cm: "3 × 4" },
+  p35: { name: "3.5×4.5", note: "연습용", w: 413, h: 531, head: 0.6, file: "3.5x4.5", cm: "3.5 × 4.5" },
 };
 
 export type Fit = "none" | "shift" | "shrink";

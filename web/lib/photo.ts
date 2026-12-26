@@ -72,8 +72,28 @@ export function turn(p: Photo): Photo {
   return { ...p, canvas: c, w: c.width, h: c.height };
 }
 
-export async function toFile(c: HTMLCanvasElement, type: "image/jpeg" | "image/png", name: string): Promise<File> {
-  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, type, 0.95));
+export async function toFile(c: HTMLCanvasElement, type: "image/jpeg" | "image/png", name: string, q = 0.95): Promise<File> {
+  const blob = await new Promise<Blob | null>((r) => c.toBlob(r, type, q));
   if (!blob) throw new PhotoError("사진 파일을 만들지 못했어요. 다시 시도해 주세요.");
   return new File([setDpi(new Uint8Array(await blob.arrayBuffer()), type)], name, { type });
+}
+
+/** 용량(KB) 안에 들어가는 가장 좋은 화질의 JPG를 찾는다. 못 맞추면 fits=false와 원래 화질 파일.
+ *  받는 곳마다 1KB를 1000 또는 1024로 세므로 작은 쪽에 맞춘다 */
+export async function fitFile(c: HTMLCanvasElement, name: string, kb: number): Promise<{ file: File; fits: boolean; q: number }> {
+  const full = await toFile(c, "image/jpeg", name);
+  if (!kb || full.size <= kb * 1000) return { file: full, fits: true, q: 0.95 };
+  let lo = 0.2, hi = 0.95, best: File | null = null, q = 0;
+  const low = await toFile(c, "image/jpeg", name, lo);
+  if (low.size > kb * 1000) return { file: full, fits: false, q: 0.95 };
+  best = low; q = lo;
+  for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2, f = await toFile(c, "image/jpeg", name, m); if (f.size <= kb * 1000) { best = f; q = m; lo = m; } else hi = m; }
+  return { file: best, fits: true, q };
+}
+
+export async function blobOf(c: HTMLCanvasElement, type = "image/jpeg", q = 0.92): Promise<Blob> {
+  const b = await new Promise<Blob | null>((r) => c.toBlob(r, type, q)); if (!b) throw new PhotoError("사진을 보관하지 못했어요."); return b;
+}
+export async function canvasOf(b: Blob): Promise<HTMLCanvasElement> {
+  const i = await decode(b), { c, g } = makeCanvas(i.naturalWidth, i.naturalHeight); g.drawImage(i, 0, 0); return c;
 }

@@ -1,7 +1,7 @@
 /** 분위기·조명·보정값과 최종 합성 */
 import { COMP, frame, PRESETS, type Box, type Comp, type Fit, type PresetKey } from "./crop.ts";
 import { findFaces, matte, type Pt } from "./ai.ts";
-import { makeCanvas, type Photo } from "./photo.ts";
+import { blobOf, canvasOf, makeCanvas, type Photo } from "./photo.ts";
 import { cleanEdges, findSpots, heal, mapFace, underEyes, type FaceMap, type Spot } from "./retouch.ts";
 
 export type MoodKey = "pure" | "sky" | "lgray" | "dgray" | "greige" | "coral" | "rose";
@@ -60,6 +60,30 @@ function headBox(l: Pt[], W: number, H: number, crown?: number): Box {
   return { x: Math.max(0, Math.min(W - w, mid(l).x - w / 2)), y, w, h: Math.min(H, ch) - y };
 }
 
+/** 원본과 배경 마스크로 테두리를 정리한 사람 그림, 피부 지도, 몸이 사진 좌우 끝에 닿기 시작하는 높이(닿지 않으면 아래 끝)를 만든다 */
+function dress(raw: HTMLCanvasElement, a: Uint8ClampedArray, lm: Pt[] | null) {
+  const w = raw.width, h = raw.height, fg = makeCanvas(w, h); fg.g.drawImage(raw, 0, 0);
+  const im = fg.g.getImageData(0, 0, w, h), I = { data: im.data, w, h };
+  cleanEdges(I, a); fg.g.putImageData(im, 0, 0);
+  let sideY = h;
+  for (let q = 0; q < h && sideY === h; q++) for (const e of [1, w - 2]) if (a[q * w + e] > 90) { sideY = q; break; }
+  return { I, map: lm ? mapFace(I, lm) : null, fg: fg.c, sideY };
+}
+
+/** 내 작업에 넣을 작업판. 다시 열 때 AI를 돌리지 않도록 지운 배경과 얼굴점까지 담는다 */
+export type Pack = { raw: Blob; mask: Blob; mask0: Blob | null; at: Scene["at"]; face: Box; found: Box; lm: Pt[] | null; noMatte: boolean; spots: Spot[] };
+export async function pack(s: Scene): Promise<Pack> {
+  const [raw, mask, mask0] = await Promise.all([blobOf(s.raw, "image/jpeg", 0.95), blobOf(s.mask, "image/png"), s.mask0 ? blobOf(s.mask0, "image/png") : null]);
+  return { raw, mask, mask0, at: s.at, face: s.face, found: s.found, lm: s.lm?.map((p) => ({ ...p })) ?? null, noMatte: s.noMatte, spots: s.spots };
+}
+export async function unpack(p: Pack): Promise<Scene> {
+  const [raw, mask, mask0] = await Promise.all([canvasOf(p.raw), canvasOf(p.mask), p.mask0 ? canvasOf(p.mask0) : undefined]);
+  const d = (mask0 ?? mask).getContext("2d")!.getImageData(0, 0, raw.width, raw.height).data, a = new Uint8ClampedArray(raw.width * raw.height);
+  for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+  const { map, fg, sideY } = dress(raw, a, p.lm);
+  return { raw, mask, mask0, fg, map, sideY, at: p.at, face: p.face, found: p.found, lm: p.lm, noMatte: p.noMatte, spots: p.spots };
+}
+
 /** face: 사진 좌표의 머리 상자. auto면 배경을 지운 뒤 머리 끝을 다시 재어 상자를 다듬는다 */
 export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: string) => void, need?: Box): Promise<Scene> {
   const cx = face.x + face.w / 2, cy = face.y + face.h / 2, H0 = Math.min(p.h, face.h * 3), W0 = Math.min(p.w, face.h * 2.9);
@@ -75,10 +99,7 @@ export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: strin
   say("피부를 살피는 중이에요"); await paint();
   const faces = (await findFaces(raw)).filter((l) => { const m = mid(l); return m.x > box.x && m.x < box.x + box.w && m.y > box.y && m.y < box.y + box.h; });
   const lm = faces.sort((q, r) => r[152].y - r[10].y - (q[152].y - q[10].y))[0] ?? null;
-  const im = g.getImageData(0, 0, w, h), I = { data: im.data, w, h };
-  cleanEdges(I, a);
-  const map = lm ? mapFace(I, lm) : null, spots = map ? findSpots(I, map) : [];
-  const fg = makeCanvas(w, h); fg.g.putImageData(im, 0, 0);
+  const { I, map, fg, sideY } = dress(raw, a, lm), spots = map ? findSpots(I, map) : [];
   const mk = makeCanvas(w, h), md = mk.g.createImageData(w, h);
   for (let i = 0; i < a.length; i++) md.data[i * 4 + 3] = a[i];
   mk.g.putImageData(md, 0, 0);
@@ -88,10 +109,7 @@ export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: strin
     for (; crown > 0; crown--) { let n = 0, t = 0; for (let q = Math.floor(mx - r); q < mx + r; q += 2) { t++; if (a[crown * w + q] > 150) n++; } if (n < t * 0.3) break; }
     head = headBox(lm, w, h, crown);
   }
-  // 몸이 사진 좌우 끝에 닿기 시작하는 높이(닿지 않으면 사진 아래 끝)
-  let sideY = h;
-  for (let q = 0; q < h && sideY === h; q++) for (const e of [1, w - 2]) if (a[q * w + e] > 90) { sideY = q; break; }
-  return { at: { x, y, k }, sideY, noMatte, raw, fg: fg.c, mask: mk.c, face: head, lm, map, spots, found: { x: head.x / k + x, y: head.y / k + y, w: head.w / k, h: head.h / k } };
+  return { at: { x, y, k }, sideY, noMatte, raw, fg, mask: mk.c, face: head, lm, map, spots, found: { x: head.x / k + x, y: head.y / k + y, w: head.w / k, h: head.h / k } };
 }
 
 const cache = new WeakMap<Scene, { key: string; heal: HTMLCanvasElement; both: HTMLCanvasElement }>();
