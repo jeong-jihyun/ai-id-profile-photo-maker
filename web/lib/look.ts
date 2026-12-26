@@ -31,8 +31,9 @@ export const QUICK: Record<string, { name: string; fix: Fix }> = {
   clr: { name: "또렷하게", fix: { face: 60, spot: 1, scar: 1, dark: 70, br: 101, con: 10, tmp: 0, sh: 60 } },
   raw: { name: "보정 없음", fix: NONE },
 };
-export type Look = { mood: MoodKey; keepBg: boolean; fix: Fix; off: Partial<Record<FixKey, boolean>>; spots: Spot[] };
-export const on = (l: Look, k: FixKey) => (l.off[k] ? NONE[k] : l.fix[k]);
+export type Look = { mood: MoodKey; keepBg: boolean; fix: Fix; off: Partial<Record<FixKey, boolean>>; spots: Spot[]; /** 보정 정도 0(원본)~100. 모든 보정값에 한꺼번에 곱한다 */ amt: number };
+export const AMT = 50;
+export const on = (l: Look, k: FixKey) => (l.off[k] ? NONE[k] : NONE[k] + ((l.fix[k] - NONE[k]) * l.amt) / 100);
 
 /** 얼굴 둘레를 잘라 AI로 분석해 둔 작업판. 이후 편집은 모두 여기서 한다 */
 export type Scene = { raw: HTMLCanvasElement; fg: HTMLCanvasElement; mask: HTMLCanvasElement; face: Box; lm: Pt[] | null; map: FaceMap | null; spots: Spot[]; found: Box; noMatte: boolean };
@@ -81,20 +82,25 @@ export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: strin
   return { noMatte, raw, fg: fg.c, mask: mk.c, face: head, lm, map, spots, found: { x: head.x / k + x, y: head.y / k + y, w: head.w / k, h: head.h / k } };
 }
 
-const cache = new WeakMap<Scene, { key: string; c: HTMLCanvasElement }>();
-/** 잡티·흉터·다크서클을 고친 사람 그림(배경 포함). 값이 같으면 다시 계산하지 않는다 */
+const cache = new WeakMap<Scene, { key: string; heal: HTMLCanvasElement; both: HTMLCanvasElement }>();
+/** 잡티·흉터·다크서클을 고친 사람 그림(배경 포함). 끝까지 고친 그림을 한 번 만들어 두고, 보정 정도만큼 겹쳐 빠르게 조절한다 */
 function skinDone(s: Scene, l: Look): HTMLCanvasElement {
   if (!s.map) return s.fg;
-  const fw = s.map.fw, list = l.spots.filter((t) => !t.keep && on(l, t.kind === "scar" ? "scar" : "spot")), dark = on(l, "dark") / 100;
-  const key = JSON.stringify([list.map((t) => [t.x | 0, t.y | 0]), dark]), hit = cache.get(s);
-  if (hit?.key === key) return hit.c;
-  const { c, g } = makeCanvas(s.fg.width, s.fg.height); g.drawImage(s.fg, 0, 0);
-  if (list.length || dark) {
-    const im = g.getImageData(0, 0, c.width, c.height), I = { data: im.data, w: c.width, h: c.height };
-    if (s.lm) underEyes(I, s.lm, fw, dark);
-    heal(I, list, fw, s.map); g.putImageData(im, 0, 0);
+  const list = l.spots.filter((t) => !t.keep && on(l, t.kind === "scar" ? "scar" : "spot") > 0), dark = Math.min(1, on(l, "dark") / 100);
+  // 잡티는 반쯤 남으면 얼룩처럼 보여, 정도가 60%만 되어도 완전히 지운다
+  const wipe = list.length ? Math.min(1, l.amt / 60) : 0;
+  if (!wipe && !dark) return s.fg;
+  const key = JSON.stringify(list.map((t) => [t.x | 0, t.y | 0])); let hit = cache.get(s);
+  if (hit?.key !== key) {
+    const a = makeCanvas(s.fg.width, s.fg.height), b = makeCanvas(s.fg.width, s.fg.height); a.g.drawImage(s.fg, 0, 0);
+    const im = a.g.getImageData(0, 0, a.c.width, a.c.height), I = { data: im.data, w: a.c.width, h: a.c.height };
+    heal(I, list, s.map.fw, s.map); a.g.putImageData(im, 0, 0);
+    if (s.lm) underEyes(I, s.lm, s.map.fw, 1);
+    b.g.putImageData(im, 0, 0); hit = { key, heal: a.c, both: b.c }; cache.set(s, hit);
   }
-  cache.set(s, { key, c });
+  const { c, g } = makeCanvas(s.fg.width, s.fg.height); g.drawImage(s.fg, 0, 0);
+  if (wipe) { g.globalAlpha = wipe; g.drawImage(hit!.heal, 0, 0); }
+  if (dark) { g.globalAlpha = dark; g.drawImage(hit!.both, 0, 0); }
   return c;
 }
 
@@ -113,8 +119,8 @@ function tone(g: CanvasRenderingContext2D, w: number, h: number, l: Look, lum: n
       // 붉은 기가 있는 피부에 집중하고, 회색인 머리카락 윤기와 흰 옷은 조금만 밝힌다
       const skin = Math.max(0, Math.min(1, ((R - B) / Math.max(1, q) - 0.06) / 0.14)), z = s * (0.3 + 0.7 * skin) * Math.max(0.35, Math.min(1, 1.75 - (Math.hypot(x - fx, y - fy) / fr) * 0.6));
       const n = 255 * Math.pow(q / 255, 1 - (1 - E) * z), hi = Math.max(R, G, B) - q; // 밝기만 올리고 핏기(색)는 지킨다
-      const c = Math.min((n / Math.max(1, q)) * (1 + 0.06 * z), hi > 0 ? Math.max(0, 251 - n) / hi : 9);
-      R = n + (R - q) * c + 2 * z; G = n + (G - q) * c; B = n + (B - q) * c - 1 * z;
+      const c = Math.min((n / Math.max(1, q)) * (1 - 0.04 * z), hi > 0 ? Math.max(0, 251 - n) / hi : 9);
+      R = n + (R - q) * c; G = n + (G - q) * c; B = n + (B - q) * c;
     }
     a[i] = (R * b - 128) * k + 128 + t; a[i + 1] = (G * b - 128) * k + 128 + t * 0.1; a[i + 2] = (B * b - 128) * k + 128 - t;
   }
