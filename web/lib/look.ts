@@ -1,5 +1,5 @@
 /** 분위기·조명·보정값과 최종 합성 */
-import { cropBox, PRESETS, type Box, type Preset, type PresetKey } from "./crop.ts";
+import { COMP, frame, PRESETS, type Box, type Comp, type Fit, type PresetKey } from "./crop.ts";
 import { findFaces, matte, type Pt } from "./ai.ts";
 import { makeCanvas, type Photo } from "./photo.ts";
 import { cleanEdges, findSpots, heal, mapFace, underEyes, type FaceMap, type Spot } from "./retouch.ts";
@@ -31,12 +31,19 @@ export const QUICK: Record<string, { name: string; fix: Fix }> = {
   clr: { name: "또렷하게", fix: { face: 60, spot: 1, scar: 1, dark: 70, br: 101, con: 10, tmp: 0, sh: 60 } },
   raw: { name: "보정 없음", fix: NONE },
 };
-export type Look = { mood: MoodKey; keepBg: boolean; fix: Fix; off: Partial<Record<FixKey, boolean>>; spots: Spot[]; /** 보정 정도 0(원본)~100. 모든 보정값에 한꺼번에 곱한다 */ amt: number };
+/** 배경: c 색, grad 아래로 갈수록 흰색을 섞는 정도(0~100), glow 인물 뒤 빛(0~100) */
+export type Bg = { c: string; grad: number; glow: number };
+export type Lay = "one" | "border" | "three";
+export const LAYS: Record<Lay, { name: string; note: string }> = { one: { name: "한 컷", note: "기본" }, border: { name: "흰 테두리", note: "인화 느낌" }, three: { name: "세 컷", note: "나란히" } };
+/** 사용자가 저장한 연출 */
+export type Mine = { name: string; bg: Bg; dir: number; face: number };
+export const moodBg = (m: MoodKey): Bg => ({ c: MOODS[m].c, grad: Math.round(MOODS[m].grad * 100), glow: 0 });
+export type Look = { /** 기본 분위기 이름, "my"(직접 연출), "m0"부터는 저장한 연출 */ mood: string; bg: Bg; /** 빛 방향 -100(왼쪽)~100(오른쪽) */ dir: number; cp: Comp; lay: Lay; keepBg: boolean; fix: Fix; off: Partial<Record<FixKey, boolean>>; spots: Spot[]; /** 보정 정도 0(원본)~100. 모든 보정값에 한꺼번에 곱한다 */ amt: number };
 export const AMT = 50;
 export const on = (l: Look, k: FixKey) => (l.off[k] ? NONE[k] : NONE[k] + ((l.fix[k] - NONE[k]) * l.amt) / 100);
 
 /** 얼굴 둘레를 잘라 AI로 분석해 둔 작업판. 이후 편집은 모두 여기서 한다 */
-export type Scene = { raw: HTMLCanvasElement; fg: HTMLCanvasElement; mask: HTMLCanvasElement; face: Box; lm: Pt[] | null; map: FaceMap | null; spots: Spot[]; found: Box; noMatte: boolean };
+export type Scene = { raw: HTMLCanvasElement; fg: HTMLCanvasElement; mask: HTMLCanvasElement; face: Box; lm: Pt[] | null; map: FaceMap | null; spots: Spot[]; found: Box; noMatte: boolean; sideY: number };
 
 /** 무거운 계산 전에 안내 문구가 화면에 먼저 그려지게 한다 */
 export const paint = () => new Promise<void>((ok) => setTimeout(ok, 40));
@@ -79,7 +86,10 @@ export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: strin
     for (; crown > 0; crown--) { let n = 0, t = 0; for (let q = Math.floor(mx - r); q < mx + r; q += 2) { t++; if (a[crown * w + q] > 150) n++; } if (n < t * 0.3) break; }
     head = headBox(lm, w, h, crown);
   }
-  return { noMatte, raw, fg: fg.c, mask: mk.c, face: head, lm, map, spots, found: { x: head.x / k + x, y: head.y / k + y, w: head.w / k, h: head.h / k } };
+  // 몸이 사진 좌우 끝에 닿기 시작하는 높이(닿지 않으면 사진 아래 끝)
+  let sideY = h;
+  for (let q = 0; q < h && sideY === h; q++) for (const e of [1, w - 2]) if (a[q * w + e] > 90) { sideY = q; break; }
+  return { sideY, noMatte, raw, fg: fg.c, mask: mk.c, face: head, lm, map, spots, found: { x: head.x / k + x, y: head.y / k + y, w: head.w / k, h: head.h / k } };
 }
 
 const cache = new WeakMap<Scene, { key: string; heal: HTMLCanvasElement; both: HTMLCanvasElement }>();
@@ -108,8 +118,9 @@ const mix = (c: string, g: number) => "#" + [1, 3, 5].map((i) => { const v = par
 
 /** 색 보정과 얼굴 화사하게. 어두운 머리카락은 그대로 두고 피부 밝기만 참고 사진 수준(약 195)으로 올린다 */
 function tone(g: CanvasRenderingContext2D, w: number, h: number, l: Look, lum: number, fx: number, fy: number, fr: number) {
+  const D = l.dir / 100;
   const b = on(l, "br") / 100, k = 1 + on(l, "con") / 70, t = on(l, "tmp") * 0.9, A = on(l, "face");
-  if (b === 1 && k === 1 && !t && !A) return;
+  if (b === 1 && k === 1 && !t && !A && !D) return;
   const im = g.getImageData(0, 0, w, h), a = im.data, L0 = Math.max(60, Math.min(215, lum)), e60 = Math.max(0.45, Math.min(0.97, Math.log(0.765) / Math.log(L0 / 255))), E = 1 - ((1 - e60) * A) / 60;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
     if (!a[i + 3]) continue;
@@ -122,6 +133,10 @@ function tone(g: CanvasRenderingContext2D, w: number, h: number, l: Look, lum: n
       const c = Math.min((n / Math.max(1, q)) * (1 - 0.04 * z), hi > 0 ? Math.max(0, 251 - n) / hi : 9);
       R = n + (R - q) * c; G = n + (G - q) * c; B = n + (B - q) * c;
     }
+    if (D) { // 한쪽은 밝게, 반대쪽은 살짝 그늘지게
+      const q = 0.3 * R + 0.59 * G + 0.11 * B, n = 1 + D * Math.max(-1, Math.min(1, (x - fx) / fr)) * (0.08 + 0.14 * Math.max(0, Math.min(1, (q - 50) / 90)));
+      const m = Math.max(R, G, B, 1), v = Math.min(n, 253 / m > 1 ? 253 / m : 1); R *= v; G *= v; B *= v;
+    }
     a[i] = (R * b - 128) * k + 128 + t; a[i + 1] = (G * b - 128) * k + 128 + t * 0.1; a[i + 2] = (B * b - 128) * k + 128 - t;
   }
   g.putImageData(im, 0, 0);
@@ -133,30 +148,55 @@ function sharpen(g: CanvasRenderingContext2D, w: number, h: number, v: number) {
   g.putImageData(im, 0, 0);
 }
 
-/** 작업판의 b 영역을 w×h 그림으로 만든다. before면 손대지 않은 원본 */
-export function compose(s: Scene, l: Look, b: Box, w: number, h: number, before = false): HTMLCanvasElement {
-  const { c, g } = makeCanvas(w, h), k = c.width / b.w, put = (t: CanvasRenderingContext2D, i: CanvasImageSource) => t.drawImage(i, -b.x * k, -b.y * k, s.raw.width * k, s.raw.height * k);
-  const f = s.face, fx = (f.x + f.w / 2 - b.x) * k, fy = (f.y + f.h * 0.6 - b.y) * k, fr = (f.h / 2) * k, lum = s.map?.lum ?? 165;
+function paintBg(g: CanvasRenderingContext2D, w: number, h: number, b: Bg, fx: number, fy: number, fr: number) {
+  const v = g.createLinearGradient(0, 0, 0, h * 0.8); v.addColorStop(0, b.c); v.addColorStop(1, mix(b.c, b.grad / 100));
+  g.fillStyle = v; g.fillRect(0, 0, w, h);
+  if (b.glow) { const q = g.createRadialGradient(fx, fy, fr * 0.4, fx, fy, fr * 2.4); q.addColorStop(0, `rgba(255,255,255,${b.glow / 120})`); q.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = q; g.fillRect(0, 0, w, h); }
+}
+
+/** 작업판의 b 영역을 w×h 그림으로 만든다. rot: 얼굴 가운데를 축으로 돌리는 각도. before면 손대지 않은 원본 */
+export function compose(s: Scene, l: Look, b: Box, w: number, h: number, before = false, rot = 0): HTMLCanvasElement {
+  const { c, g } = makeCanvas(w, h), k = c.width / b.w, f = s.face, ax = (f.x + f.w / 2 - b.x) * k, ay = (f.y + f.h / 2 - b.y) * k;
+  const put = (t: CanvasRenderingContext2D, i: CanvasImageSource) => { t.save(); t.translate(ax, ay); t.rotate((rot * Math.PI) / 180); t.translate(-ax, -ay); t.drawImage(i, -b.x * k, -b.y * k, s.raw.width * k, s.raw.height * k); t.restore(); };
+  const fy = ay + f.h * 0.1 * k, fr = (f.h / 2) * k, lum = s.map?.lum ?? 165;
+  const person = () => { const p = makeCanvas(w, h); put(p.g, s.mask); p.g.globalCompositeOperation = "source-in"; put(p.g, skinDone(s, l)); p.g.globalCompositeOperation = "source-over"; return p; };
   if (before || l.keepBg) {
     g.fillStyle = "#d8d2c8"; g.fillRect(0, 0, w, h); put(g, s.raw);
     // 테두리 색을 고친 사람 그림은 마스크로 오려서 얹어야 머리카락 둘레가 번지지 않는다
-    if (!before) { const p = makeCanvas(w, h); put(p.g, s.mask); p.g.globalCompositeOperation = "source-in"; put(p.g, skinDone(s, l)); g.drawImage(p.c, 0, 0); }
-    if (!before) { tone(g, c.width, c.height, l, lum, fx, fy, fr); sharpen(g, c.width, c.height, on(l, "sh") / 100); }
+    if (!before) { g.drawImage(person().c, 0, 0); tone(g, c.width, c.height, l, lum, ax, fy, fr); sharpen(g, c.width, c.height, on(l, "sh") / 100); }
     return c;
   }
-  const p = makeCanvas(w, h); put(p.g, s.mask); p.g.globalCompositeOperation = "source-in"; put(p.g, skinDone(s, l)); p.g.globalCompositeOperation = "source-over";
-  tone(p.g, c.width, c.height, l, lum, fx, fy, fr);
-  const m = MOODS[l.mood], bg = g.createLinearGradient(0, 0, 0, h * 0.8); bg.addColorStop(0, m.c); bg.addColorStop(1, mix(m.c, m.grad));
-  g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); g.drawImage(p.c, 0, 0);
+  const p = person();
+  tone(p.g, c.width, c.height, l, lum, ax, fy, fr);
+  paintBg(g, c.width, c.height, l.bg, ax, ay, fr); g.drawImage(p.c, 0, 0);
   sharpen(g, c.width, c.height, on(l, "sh") / 100);
   return c;
 }
-export function output(s: Scene, l: Look, k: PresetKey, before = false) {
-  const p: Preset = PRESETS[k], { box, fit } = cropBox(s.raw.width, s.raw.height, s.face, p, !l.keepBg);
-  return { c: compose(s, l, box, p.w, p.h, before), fit, small: box.h < p.h * 0.8, p };
+
+/** 세 컷에서 둘째·셋째 칸에 넣을 다른 사진 */
+export type Cut = { scene: Scene; spots: Spot[] } | null;
+/** 다른 사진을 넣지 않은 칸은 첫 사진을 구도만 바꿔 채운다 */
+const VARY: Partial<Comp>[] = [{ zoom: 118, rot: 5 }, { zoom: 78, rot: -3 }];
+
+export type Output = { c: HTMLCanvasElement; fit: Fit; small: boolean };
+export function output(s: Scene, l: Look, k: PresetKey, before = false, cuts: Cut[] = []): Output {
+  const p = PRESETS[k], gap = Math.round(p.w * 0.06);
+  const one = (sc: Scene, lk: Look, w: number, h: number) => { const { box, fit } = frame(sc.raw.width, sc.raw.height, sc.face, { w, h, head: p.head }, lk.cp, !lk.keepBg, sc.sideY); return { c: compose(sc, lk, box, w, h, before, lk.cp.rot), fit, small: box.h < h * 0.8 }; };
+  if (l.lay === "one") return one(s, l, p.w, p.h);
+  const { c, g } = makeCanvas(l.lay === "three" ? p.w * 3 + gap * 4 : p.w, l.lay === "three" ? p.h + gap * 2 : p.h);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+  if (l.lay === "border") { const o = one(s, l, p.w - gap * 2, p.h - gap * 2); g.drawImage(o.c, gap, gap); return { ...o, c }; }
+  const first = one(s, l, p.w, p.h);
+  g.drawImage(first.c, gap, gap);
+  VARY.forEach((v, i) => {
+    const t = cuts[i], cp = { ...l.cp, zoom: (l.cp.zoom * (v.zoom ?? 100)) / 100, rot: l.cp.rot + (v.rot ?? 0) };
+    const o = t ? one(t.scene, { ...l, spots: t.spots, keepBg: l.keepBg || t.scene.noMatte }, p.w, p.h) : one(s, { ...l, cp }, p.w, p.h);
+    g.drawImage(o.c, gap * (i + 2) + p.w * (i + 1), gap);
+  });
+  return { ...first, c };
 }
 export function thumb(s: Scene, l: Look, w: number) {
-  const p = PRESETS.r34, { box } = cropBox(s.raw.width, s.raw.height, s.face, p, !l.keepBg);
+  const p = PRESETS.r34, { box } = frame(s.raw.width, s.raw.height, s.face, p, COMP, !l.keepBg, s.sideY);
   return compose(s, l, box, w, Math.round((w * p.h) / p.w));
 }
 /** 보정 화면에서 크게 보여 줄 얼굴 영역 */

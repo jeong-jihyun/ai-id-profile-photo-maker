@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { cropBox, PRESETS, startFace, clampFace, turnFace, type PresetKey } from "../lib/crop.ts";
+import { COMP, frame, cropBox, PRESETS, startFace, clampFace, turnFace, type PresetKey } from "../lib/crop.ts";
 import { checkPixels } from "../lib/quality.ts";
 import { setDpi } from "../lib/dpi.ts";
 
@@ -91,4 +91,25 @@ test("반투명한 테두리는 사람 색으로 바뀐다", () => {
 test("배경을 새로 칠하면 머리 위로는 넘어가도 된다", () => {
   const { box } = cropBox(900, 1200, { x: 300, y: 10, w: 300, h: 400 }, PRESETS.r34, true);
   assert.ok(box.y < 0 && box.y + box.h <= 1200);
+});
+
+const corners = (b: { x: number; y: number; w: number; h: number }, f: { x: number; y: number; w: number; h: number }, rot: number) => {
+  const a = (-rot * Math.PI) / 180, fx = f.x + f.w / 2, fy = f.y + f.h / 2;
+  return [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => { const dx = b.x + u * b.w - fx, dy = b.y + v * b.h - fy; return [fx + dx * Math.cos(a) - dy * Math.sin(a), fy + dx * Math.sin(a) + dy * Math.cos(a)]; });
+};
+test("구도를 어떻게 바꿔도 비율이 맞고, 잘린 몸이나 사진 밖이 보이지 않는다", () => {
+  const W = 1000, H = 1300, face = { x: 350, y: 300, w: 300, h: 380 };
+  for (const p of Object.values(PRESETS)) for (const zoom of [60, 100, 140]) for (const y of [-15, 0, 15]) for (const rot of [-12, 0, 12]) for (const open of [true, false]) {
+    const { box } = frame(W, H, face, p, { zoom, y, rot }, open, 900);
+    assert.ok(Math.abs(box.w / box.h - p.w / p.h) < 1e-6);
+    for (const [px, py] of corners(box, face, rot)) {
+      assert.ok(py <= H + 1, `아래 ${py}`);
+      if (!open) assert.ok(px >= -1 && px <= W + 1 && py >= -1, `사진 밖 ${px},${py}`);
+      else if (py > 901) assert.ok(px >= -1 && px <= W + 1, `옆 ${px}`);
+    }
+  }
+});
+test("기본 구도는 얼굴을 정한 크기로 가운데 둔다", () => {
+  const face = { x: 850, y: 700, w: 300, h: 380 }, p = PRESETS.r34, { box, fit } = frame(2000, 2600, face, p, COMP, true, 2600);
+  assert.equal(fit, "none"); assert.ok(Math.abs(face.h / box.h - p.head) < 0.001); assert.ok(Math.abs(box.x + box.w / 2 - 1000) < 0.5);
 });

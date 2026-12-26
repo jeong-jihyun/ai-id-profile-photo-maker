@@ -2,6 +2,7 @@
   "base": "http://localhost:3000",
   "pages": [
     "/",
+    "/?demo=camera",
     "/?demo=check",
     "/?demo=edit",
     "/?demo=result",

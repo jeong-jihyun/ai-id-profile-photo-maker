@@ -1,18 +1,21 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clampFace, PRESETS, startFace, turnFace, type Box, type PresetKey } from "@/lib/crop";
-import { AMT, autoFace, compose, FIXES, MOODS, NONE, on, output, paint, prepare, QUICK, thumb, zoomBox, type FixKey, type Look, type MoodKey, type Scene } from "@/lib/look";
+import { clampFace, COMP, PRESETS, startFace, turnFace, type Box, type PresetKey } from "@/lib/crop";
+import { AMT, autoFace, compose, FIXES, LAYS, moodBg, MOODS, NONE, on, output, paint, prepare, QUICK, thumb, zoomBox, type Cut, type FixKey, type Lay, type Look, type Mine, type MoodKey, type Scene } from "@/lib/look";
+import Camera from "./camera";
 import type { Spot } from "@/lib/retouch";
 import { loadPhoto, makeCanvas, PhotoError, toFile, turn, type Photo } from "@/lib/photo";
 
-type View = "home" | "check" | "edit" | "result" | "help";
-const VIEWS: View[] = ["home", "check", "edit", "result", "help"];
+type View = "home" | "camera" | "check" | "edit" | "result" | "help";
+const VIEWS: View[] = ["home", "camera", "check", "edit", "result", "help"];
 const NEEDS_PHOTO: View[] = ["check", "edit", "result"];
 const STEPS: [View, string][] = [["check", "사진 확인"], ["edit", "꾸미기"], ["result", "저장"]];
 type SampleKey = "w" | "m";
 /** 예시 사진은 AI로 만든 가상 인물 */
 const SAMPLES: Record<SampleKey, string> = { w: "여성", m: "남성" };
-const LOOK: Look = { mood: "sky", keepBg: false, fix: { ...QUICK.nat.fix }, off: {}, spots: [], amt: AMT };
+const LOOK: Look = { mood: "sky", bg: moodBg("sky"), dir: 0, cp: COMP, lay: "one", keepBg: false, fix: { ...QUICK.nat.fix }, off: {}, spots: [], amt: AMT };
+const isMood = (m: string): m is MoodKey => m in MOODS;
+const moodName = (l: Look, mine: Mine[]) => l.keepBg ? "원래 배경" : isMood(l.mood) ? MOODS[l.mood].name : mine[+l.mood.slice(1)]?.name ?? "직접 연출";
 const moved = (a: Box, b: Box) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.w - b.w), Math.abs(a.h - b.h)) > b.h * 0.02;
 type Fmt = "image/jpeg" | "image/png";
 
@@ -23,6 +26,9 @@ export default function Studio() {
   const [found, setFound] = useState(false);
   const [scene, setScene] = useState<Scene | null>(null);
   const [look, setLook] = useState<Look>(LOOK);
+  const [cuts, setCuts] = useState<Cut[]>([null, null]);
+  const [mine, setMine] = useState<Mine[]>([]);
+  const [shot, setShot] = useState(false); // 앱에서 직접 찍은 사진인지
   const [preset, setPreset] = useState<PresetKey>("r34");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState("");
@@ -56,7 +62,7 @@ export default function Studio() {
     try {
       const p = await loadPhoto(file, name, (m) => id === run.current && setBusy(m));
       if (id !== run.current) return;
-      setLook((l) => ({ ...l, keepBg: false }));
+      setLook((l) => ({ ...l, keepBg: false })); setCuts([null, null]);
       if (!(await analyse(p, null, id))) return;
       has.current = true; setPhoto(p); go(to, replace);
     } catch (e) {
@@ -65,6 +71,20 @@ export default function Studio() {
       if (!has.current) go("home", true);
     } finally { if (id === run.current) setBusy(""); }
   }, [go, analyse]);
+
+  /** 세 컷의 둘째·셋째 칸에 다른 사진을 넣는다 */
+  const addCut = async (i: number, file: Blob, name: string) => {
+    const id = ++run.current; setError(""); setBusy("사진을 여는 중이에요");
+    const say = (m: string) => { if (id === run.current) setBusy(m); };
+    try {
+      const p = await loadPhoto(file, name, say); say("얼굴을 찾는 중이에요"); await paint();
+      const hit = await autoFace(p);
+      if (!hit) throw new PhotoError("이 사진에서 얼굴을 찾지 못했어요. 얼굴이 정면으로 잘 보이는 사진을 골라 주세요.");
+      const sc = await prepare(p, hit, true, say);
+      if (id === run.current) setCuts((c) => c.map((q, n) => (n === i ? { scene: sc, spots: sc.spots } : q)));
+    } catch (e) { if (id === run.current) setMsg(e instanceof PhotoError ? e.message : "사진을 여는 중에 문제가 생겼어요. 다른 사진으로 해 주세요."); }
+    finally { if (id === run.current) setBusy(""); }
+  };
 
   /** 얼굴 상자를 옮겼거나 사진을 돌렸을 때 다시 살핀다 */
   const redo = async (p: Photo, box: Box | null, then?: () => void) => {
@@ -75,6 +95,7 @@ export default function Studio() {
   };
 
   const sample = useCallback(async (k: SampleKey, to: View = "check", replace = false) => {
+    setShot(false);
     try {
       const res = await fetch(`/sample-${k}.jpg`);
       if (!res.ok) throw new Error(String(res.status));
@@ -91,7 +112,7 @@ export default function Studio() {
     };
     const demo = new URLSearchParams(window.location.search).get("demo") as View | null; // 화면 점검용
     if (demo && NEEDS_PHOTO.includes(demo)) void sample("w", demo, true);
-    else if (demo === "help") go("help", true);
+    else if (demo === "help" || demo === "camera") go(demo, true);
     else read();
     window.addEventListener("popstate", read);
     return () => window.removeEventListener("popstate", read);
@@ -105,7 +126,7 @@ export default function Studio() {
 
   // PC: 사진을 끌어다 놓거나 붙여넣기
   useEffect(() => {
-    const files = (l?: FileList | null) => { const f = l?.[0]; if (f) void open(f, f.name); };
+    const files = (l?: FileList | null) => { const f = l?.[0]; if (f) { setShot(false); void open(f, f.name); } };
     const paste = (e: ClipboardEvent) => files(e.clipboardData?.files);
     const drag = (e: DragEvent) => { if (e.dataTransfer?.types.includes("Files")) { e.preventDefault(); setOver(true); } };
     const leave = (e: DragEvent) => { if (!e.relatedTarget) setOver(false); };
@@ -113,6 +134,9 @@ export default function Studio() {
     window.addEventListener("paste", paste); window.addEventListener("dragover", drag); window.addEventListener("dragleave", leave); window.addEventListener("drop", drop);
     return () => { window.removeEventListener("paste", paste); window.removeEventListener("dragover", drag); window.removeEventListener("dragleave", leave); window.removeEventListener("drop", drop); };
   }, [open]);
+
+  useEffect(() => { try { const v = JSON.parse(localStorage.getItem("mine") ?? "[]"); if (Array.isArray(v)) setMine(v.filter((m) => /^#[0-9a-f]{6}$/i.test(m?.bg?.c) && typeof m.name === "string").slice(0, 8)); } catch { /* 저장이 막힌 브라우저 */ } }, []);
+  const keepMine = (m: Mine[]) => { setMine(m); try { localStorage.setItem("mine", JSON.stringify(m)); } catch { setMsg("이 브라우저에서는 저장해 둘 수 없어요. 지금 사진에는 쓸 수 있어요"); } };
 
   // 고른 보정 정도는 이 기기에 기억해 두고 다음 사진에도 쓴다
   useEffect(() => { try { const n = Number(localStorage.getItem("amt") ?? NaN); if (n >= 0 && n <= 100) setLook((l) => ({ ...l, amt: n })); } catch { /* 저장이 막힌 브라우저 */ } }, []);
@@ -127,17 +151,18 @@ export default function Studio() {
     </div></header>
     <main className={`wrap${over ? " drop" : ""}`}>
       <input ref={input} className="file" type="file" tabIndex={-1} aria-label="사진 파일" accept="image/*,.heic,.heif"
-        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void open(f, f.name); }} />
+        onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { setShot(false); void open(f, f.name); } }} />
       {error && <div className="warn" role="alert">{error}</div>}
-      {view === "home" && <Home choose={choose} sample={(k) => void sample(k)} back={photo ? () => go("check") : undefined} />}
+      {view === "camera" && <Camera done={(b) => { setShot(true); void open(b, "촬영한 사진", "check", true); }} pick={choose} />}
+      {view === "home" && <Home choose={choose} camera={() => go("camera")} sample={(k) => void sample(k)} back={photo ? () => go("check") : undefined} />}
       {view === "help" && <Help />}
       {photo && NEEDS_PHOTO.includes(view) && <>
         <ol className="steps">{STEPS.map(([v, n]) => <li key={v} aria-current={v === view ? "step" : undefined}>{n}</li>)}</ol>
-        {view === "check" && <Check photo={photo} face={face} found={found} setFace={setFace} choose={choose}
+        {view === "check" && <Check photo={photo} face={face} found={found} shot={shot} setFace={setFace} choose={shot ? () => go("camera") : choose}
           next={() => { if (scene && !moved(face, scene.found)) go("edit"); else void redo(photo, face, () => go("edit")); }}
           turn={() => void redo(turn(photo), null)} reset={() => scene && setFace(scene.found)} />}
-        {view === "edit" && scene && <Edit scene={scene} look={look} setLook={setLook} preset={preset} setPreset={setPreset} say={setMsg} prev={() => go("check")} next={() => go("result")} />}
-        {view === "result" && scene && <Result key={preset} scene={scene} look={look} preset={preset} back={() => go("edit")} fresh={choose} say={setMsg} fail={setError} />}
+        {view === "edit" && scene && <Edit scene={scene} look={look} setLook={setLook} preset={preset} setPreset={setPreset} cuts={cuts} addCut={(i, f) => void addCut(i, f, f.name)} dropCut={(i) => setCuts((c) => c.map((q, n) => (n === i ? null : q)))} mine={mine} keepMine={keepMine} say={setMsg} prev={() => go("check")} next={() => go("result")} />}
+        {view === "result" && scene && <Result key={preset} scene={scene} look={look} cuts={cuts} name={moodName(look, mine)} preset={preset} back={() => go("edit")} fresh={choose} say={setMsg} fail={setError} />}
       </>}
     </main>
     {busy && <div className="busy" role="status">{busy}</div>}
@@ -145,7 +170,7 @@ export default function Studio() {
   </>;
 }
 
-function Home({ choose, sample, back }: { choose(): void; sample(k: SampleKey): void; back?: () => void }) {
+function Home({ choose, camera, sample, back }: { choose(): void; camera(): void; sample(k: SampleKey): void; back?: () => void }) {
   return <div className="two">
     <div className="hero">
       {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -157,6 +182,7 @@ function Home({ choose, sample, back }: { choose(): void; sample(k: SampleKey): 
       <h1>내 얼굴 그대로,<br />사진관에서 찍은 듯이</h1>
       <p className="sub">배경은 원하는 분위기로, 얼굴은 화사하게. 얼굴형과 눈 크기는 바꾸지 않아요.</p>
       <button className="btn" onClick={choose}>사진 고르기</button>
+      <button className="btn w" onClick={camera}>안내선 보며 촬영하기</button>
       {back && <button className="btn s" onClick={back}>하던 사진 이어서 하기</button>}
       <div className="card tries"><h2>예시 사진으로 먼저 해 보기</h2><div>{(Object.keys(SAMPLES) as SampleKey[]).map((k) =>
         // eslint-disable-next-line @next/next/no-img-element
@@ -183,7 +209,7 @@ function View2({ src, label }: { src: HTMLCanvasElement; label: string }) {
   return <canvas ref={ref} role="img" aria-label={label} />;
 }
 
-function Check({ photo, face, found, setFace, choose, next, turn, reset }: { photo: Photo; face: Box; found: boolean; setFace(b: Box): void; choose(): void; next(): void; turn(): void; reset(): void }) {
+function Check({ photo, face, found, shot, setFace, choose, next, turn, reset }: { photo: Photo; face: Box; found: boolean; shot: boolean; setFace(b: Box): void; choose(): void; next(): void; turn(): void; reset(): void }) {
   const area = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; f: Box; grip: boolean; id: number } | null>(null);
   const { w: W, h: H, quality: q } = photo;
@@ -224,20 +250,20 @@ function Check({ photo, face, found, setFace, choose, next, turn, reset }: { pho
       <p className="sub">{found ? "위치가 다르면 상자를 끌어 옮기고, 파란 점으로 크기를 바꾸세요." : "얼굴을 자동으로 찾지 못했어요. 상자를 끌어 머리 끝부터 턱까지 맞춰 주세요."}</p>
       <div className="row" style={{ marginBottom: 14 }}><button className="btn s" onClick={turn}>90도 돌리기</button><button className="btn s" onClick={reset}>상자 처음으로</button></div>
       <div className="card"><h2>사진 상태</h2><ul className="list chk">{rows.map(([n, t, ok]) => <li key={n} className={ok ? "" : "bad"}>{n}<b>{t}</b></li>)}</ul></div>
-      <div className="row"><button className="btn w" onClick={choose}>다른 사진</button><button className="btn" onClick={next}>다음</button></div>
+      <div className="row"><button className="btn w" onClick={choose}>{shot ? "다시 찍기" : "다른 사진"}</button><button className="btn" onClick={next}>다음</button></div>
     </div>
   </div>;
 }
 
-const fitNote = (o: { fit: string; small: boolean }) => o.fit === "shrink" ? "사진 둘레에 여유가 적어 얼굴이 규격보다 크게 나와요. 조금 더 멀리서 찍은 사진이면 좋아요."
-  : o.fit === "shift" ? "얼굴이 사진 가장자리에 가까워 한쪽으로 살짝 치우쳤어요."
+const fitNote = (o: { fit: string; small: boolean }, cp: Look["cp"]) => o.fit === "shrink" ? cp.zoom < 100 || cp.y || cp.rot ? "사진에 담긴 몸이 여기까지라, 고른 구도보다 인물이 조금 크게 나와요." : "사진 둘레에 여유가 적어 얼굴이 규격보다 크게 나와요. 조금 더 멀리서 찍은 사진이면 좋아요."
+  : o.fit === "shift" && !cp.y && !cp.rot ? "얼굴이 사진 가장자리에 가까워 한쪽으로 살짝 치우쳤어요."
   : o.small ? "원본이 작아 결과가 조금 흐릴 수 있어요." : "";
 
 type Tab = "mood" | "my" | "fix" | "size";
 const TABS: [Tab, string][] = [["mood", "분위기"], ["my", "직접 연출"], ["fix", "보정"], ["size", "규격"]];
-type EditProps = { scene: Scene; look: Look; setLook(f: (l: Look) => Look): void; preset: PresetKey; setPreset(k: PresetKey): void; say(m: string): void; prev(): void; next(): void };
+type EditProps = { scene: Scene; look: Look; setLook(f: (l: Look) => Look): void; preset: PresetKey; setPreset(k: PresetKey): void; cuts: Cut[]; addCut(i: number, f: File): void; dropCut(i: number): void; mine: Mine[]; keepMine(m: Mine[]): void; say(m: string): void; prev(): void; next(): void };
 
-function Edit({ scene, look, setLook, preset, setPreset, say, prev, next }: EditProps) {
+function Edit({ scene, look, setLook, preset, setPreset, cuts, addCut, dropCut, mine, keepMine, say, prev, next }: EditProps) {
   const [tab, setTab] = useState<Tab>("mood");
   const [brush, setBrush] = useState(false);
   const [rev, setRev] = useState(0); // 경계를 다듬으면 올라간다
@@ -249,13 +275,13 @@ function Edit({ scene, look, setLook, preset, setPreset, say, prev, next }: Edit
   useEffect(() => {
     if (brush) return;
     const id = requestAnimationFrame(() => {
-      if (!zoom) { const o = output(scene, look, preset, held); setOut(o.c); setNote(fitNote(o)); return; }
+      if (!zoom) { const o = output(scene, tab === "size" ? look : { ...look, lay: "one" }, preset, held, cuts); setOut(o.c); setNote(fitNote(o, look.cp)); return; }
       const b = zoomBox(scene), k = Math.min(2, 760 / b.h), c = compose(scene, look, b, b.w * k, b.h * k, held);
       if (marks && !held) drawMarks(c, look, b.x, b.y, k);
       setOut(c);
     });
     return () => cancelAnimationFrame(id);
-  }, [scene, look, preset, zoom, held, marks, brush, rev]);
+  }, [scene, look, preset, tab, zoom, cuts, held, marks, brush, rev]);
 
   const tap = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!zoom || !scene.map) return;
@@ -273,16 +299,18 @@ function Edit({ scene, look, setLook, preset, setPreset, say, prev, next }: Edit
   const hold = { onPointerDown: () => setHeld(true), onPointerUp: () => setHeld(false), onPointerLeave: () => setHeld(false), onPointerCancel: () => setHeld(false), onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
     onKeyDown: (e: React.KeyboardEvent) => { if (e.key === " " || e.key === "Enter") setHeld(true); }, onKeyUp: () => setHeld(false) };
 
-  if (brush) return <Brush scene={scene} color={MOODS[look.mood].c} say={say} done={() => { setRev((n) => n + 1); setBrush(false); }} />;
+  if (brush) return <Brush scene={scene} color={look.bg.c} say={say} done={() => { setRev((n) => n + 1); setBrush(false); }} />;
   return <div className={`two edit${zoom ? " fixing" : ""}`}>
     <div className="stick"><div className="stage" onClick={tap}>{out && <View2 src={out} label={zoom ? "보정 중인 얼굴. 지울 곳을 누르세요" : "꾸민 결과"} />}</div></div>
     <div>
-      <div className="tabs" role="tablist">{TABS.map(([k, n]) => <button key={k} role="tab" aria-selected={k === tab} disabled={k === "my"} onClick={() => setTab(k)}>{n}{k === "my" && <small>준비 중</small>}</button>)}</div>
+      <div className="tabs" role="tablist">{TABS.map(([k, n]) => <button key={k} role="tab" aria-selected={k === tab} onClick={() => setTab(k)}>{n}</button>)}</div>
       {(tab === "mood" || zoom) && <Amount v={look.amt} set={(amt) => setLook((l) => ({ ...l, amt }))} />}
       {tab === "mood" && <>
-        <Moods scene={scene} look={look} rev={rev} pick={(m) => setLook((l) => ({ ...l, mood: m, keepBg: false, fix: { ...l.fix, face: l.fix.face ? MOODS[m].face : 0 } }))} keep={() => setLook((l) => ({ ...l, keepBg: true }))} />
-        <p className="sm">{look.keepBg ? "찍은 배경을 그대로 두고 얼굴만 정리해요." : MOODS[look.mood].tip}</p>
-        {!look.keepBg && <button className="btn s" style={{ marginBottom: 14 }} onClick={() => setBrush(true)}>머리카락·어깨 경계 다듬기</button>}
+        <Moods scene={scene} look={look} rev={rev} mine={mine}
+          pick={(m) => setLook((l) => ({ ...l, mood: m, bg: moodBg(m), dir: 0, keepBg: false, fix: { ...l.fix, face: l.fix.face ? MOODS[m].face : 0 } }))}
+          pickMine={(i) => setLook((l) => ({ ...l, mood: `m${i}`, bg: mine[i].bg, dir: mine[i].dir, keepBg: false, fix: { ...l.fix, face: mine[i].face } }))}
+          keep={() => setLook((l) => ({ ...l, keepBg: true }))} />
+        <p className="sm">{look.keepBg ? "찍은 배경을 그대로 두고 얼굴만 정리해요." : isMood(look.mood) ? MOODS[look.mood].tip : look.mood === "my" ? "지금은 직접 연출한 배경이에요. 위에서 고르면 그 분위기로 바뀝니다." : "내가 저장한 연출이에요."}</p>
       </>}
       {zoom && <>
         <div className="opts n4">{Object.entries(QUICK).map(([k, q]) => <button key={k} aria-pressed={!Object.values(look.off).some(Boolean) && JSON.stringify(q.fix) === JSON.stringify(look.fix)} onClick={() => setLook((l) => ({ ...l, fix: { ...q.fix }, off: {} }))}>{q.name}</button>)}</div>
@@ -290,9 +318,13 @@ function Edit({ scene, look, setLook, preset, setPreset, say, prev, next }: Edit
         <div className="row" style={{ marginBottom: 12 }}><button className="btn s hold" {...hold}>누르는 동안 원본</button><button className="btn s" onClick={() => setMarks(!marks)}>{marks ? "표시 숨기기" : "표시 보이기"}</button></div>
         <div className="card"><p className="sm">아래에서 하나씩 끄거나 세기를 바꿀 수 있어요. 실제 적용은 위의 보정 정도에 맞춰져요.</p><Fixes look={look} setLook={setLook} face={!!scene.map} /></div>
       </>}
+      {tab === "my" && <Direct look={look} setLook={setLook} mine={mine} keepMine={keepMine} say={say} brush={() => setBrush(true)} locked={scene.noMatte} />}
       {tab === "size" && <div className="card"><h2>사진 규격</h2><div className="opts">{(Object.keys(PRESETS) as PresetKey[]).map((k) =>
         <button key={k} aria-pressed={k === preset} onClick={() => setPreset(k)}>{PRESETS[k].name}<small>{PRESETS[k].note}</small></button>)}</div></div>}
-      {note && tab === "size" && <div className="warn" role="status">{note}</div>}
+      {tab === "size" && <div className="card"><h2>마무리</h2><div className="opts">{(Object.keys(LAYS) as Lay[]).map((k) => <button key={k} aria-pressed={k === look.lay} onClick={() => setLook((l) => ({ ...l, lay: k }))}>{LAYS[k].name}<small>{LAYS[k].note}</small></button>)}</div>
+        {look.lay === "border" && <p className="sm" style={{ margin: "10px 0 0" }}>이력서에는 테두리 없는 한 컷을 권해요.</p>}
+        {look.lay === "three" && <><p className="sm" style={{ margin: "12px 0 8px" }}>둘째·셋째 칸에 다른 사진을 넣어 보세요. 비워 두면 첫 사진을 크기와 기울기만 바꿔 채웁니다.</p><div className="row">{[0, 1].map((i) => <Slot key={i} n={i + 2} full={!!cuts[i]} add={(f) => addCut(i, f)} drop={() => dropCut(i)} />)}</div></>}</div>}
+      {note && (tab === "size" || tab === "my") && <div className="warn" role="status">{note}</div>}
       <div className="row"><button className="btn w" onClick={prev}>이전</button><button className="btn" onClick={next}>결과 보기</button></div>
     </div>
   </div>;
@@ -316,20 +348,71 @@ function drawMarks(c: HTMLCanvasElement, l: Look, x: number, y: number, k: numbe
   }
 }
 
-function Moods({ scene, look, rev, pick, keep }: { scene: Scene; look: Look; rev: number; pick(m: MoodKey): void; keep(): void }) {
+function Moods({ scene, look, rev, mine, pick, pickMine, keep }: { scene: Scene; look: Look; rev: number; mine: Mine[]; pick(m: MoodKey): void; pickMine(i: number): void; keep(): void }) {
   const [pics, setPics] = useState<HTMLCanvasElement[]>([]);
   const { fix, off, spots, amt } = look;
   useEffect(() => {
     const id = setTimeout(() => {
-      const base = { fix, off, spots, amt, keepBg: false, mood: "pure" as MoodKey };
-      setPics([...(Object.keys(MOODS) as MoodKey[]).map((m) => thumb(scene, { ...base, mood: m }, 132)), thumb(scene, { ...base, keepBg: true }, 132)]);
+      const base: Look = { ...LOOK, fix, off, spots, amt };
+      setPics([...(Object.keys(MOODS) as MoodKey[]).map((m) => thumb(scene, { ...base, bg: moodBg(m) }, 132)), thumb(scene, { ...base, keepBg: true }, 132), ...mine.map((m) => thumb(scene, { ...base, bg: m.bg, dir: m.dir, fix: { ...fix, face: m.face } }, 132))]);
     }, 30);
     return () => clearTimeout(id);
-  }, [scene, fix, off, spots, amt, rev]);
+  }, [scene, fix, off, spots, amt, rev, mine]);
+  const pic = (i: number, c: string) => <i style={{ background: c }}>{pics[i] && <View2 src={pics[i]} label="" />}</i>;
   return <div className="opts n4 moods">
-    {(Object.keys(MOODS) as MoodKey[]).map((m, i) => <button key={m} aria-pressed={!look.keepBg && look.mood === m} onClick={() => pick(m)}><i style={{ background: MOODS[m].c }}>{pics[i] && <View2 src={pics[i]} label="" />}</i>{MOODS[m].name}</button>)}
-    <button aria-pressed={look.keepBg} onClick={keep}><i style={{ background: "#d8d2c8" }}>{pics[7] && <View2 src={pics[7]} label="" />}</i>원래 배경</button>
+    {(Object.keys(MOODS) as MoodKey[]).map((m, i) => <button key={m} aria-pressed={!look.keepBg && look.mood === m} onClick={() => pick(m)}>{pic(i, MOODS[m].c)}{MOODS[m].name}</button>)}
+    <button aria-pressed={look.keepBg} onClick={keep}>{pic(7, "#d8d2c8")}원래 배경</button>
+    {mine.map((m, i) => <button key={m.name} aria-pressed={!look.keepBg && look.mood === `m${i}`} onClick={() => pickMine(i)}>{pic(8 + i, m.bg.c)}{m.name}</button>)}
   </div>;
+}
+
+const CHIPS = ["#fefefe", "#efe6d8", "#c5c6cb", "#62656e", "#b3a9a8", "#97a6bb", "#94bcd5", "#b9aed0", "#df8786", "#c3949a"];
+const SIZES: [number, string][] = [[122, "얼굴 크게"], [100, "증명사진"], [68, "상반신"]];
+
+function Slide({ name, v, min, max, unit = "", set, off }: { name: string; v: number; min: number; max: number; unit?: string; set(n: number): void; off?: boolean }) {
+  return <div className="fx"><div className="btw"><label htmlFor={`d-${name}`}>{name}</label><output>{min < 0 && v > 0 ? "+" : ""}{v}{unit}</output></div>
+    <input id={`d-${name}`} type="range" min={min} max={max} value={v} disabled={off} onChange={(e) => set(+e.target.value)} /></div>;
+}
+
+/** 직접 연출: 배경·조명·구도를 손수 정한다 */
+function Direct({ look, setLook, mine, keepMine, say, brush, locked }: { look: Look; setLook(f: (l: Look) => Look): void; mine: Mine[]; keepMine(m: Mine[]): void; say(m: string): void; brush(): void; locked: boolean }) {
+  const base = useRef(look); // 이 화면에 들어올 때의 모습
+  const bg = (b: Partial<Look["bg"]>) => setLook((l) => ({ ...l, mood: "my", keepBg: false, bg: { ...l.bg, ...b } }));
+  const cp = (c: Partial<Look["cp"]>) => setLook((l) => ({ ...l, cp: { ...l.cp, ...c } }));
+  const save = () => {
+    if (look.keepBg) return say("배경색을 고른 뒤 저장할 수 있어요");
+    if (mine.length >= 8) return say("8개까지 저장할 수 있어요. 안 쓰는 연출을 지워 주세요");
+    let n = 1; while (mine.some((m) => m.name === `내 연출 ${n}`)) n++;
+    keepMine([...mine, { name: `내 연출 ${n}`, bg: look.bg, dir: look.dir, face: look.fix.face }]);
+    setLook((l) => ({ ...l, mood: `m${mine.length}` })); say(`분위기 목록에 '내 연출 ${n}'으로 저장했어요`);
+  };
+  const own = !look.keepBg && !CHIPS.includes(look.bg.c);
+  return <>
+    <div className="card"><h2>배경</h2>
+      <div className="chips">{CHIPS.map((c) => <button key={c} style={{ background: c }} aria-label={`배경색 ${c}`} disabled={locked} aria-pressed={!look.keepBg && look.bg.c === c} onClick={() => bg({ c })} />)}
+        <label className="any" data-on={own || undefined} style={own ? { background: look.bg.c } : undefined}><input type="color" aria-label="원하는 배경색 고르기" disabled={locked} value={look.bg.c} onChange={(e) => bg({ c: e.target.value })} /></label>
+        <button className="txt" aria-label="원래 배경" aria-pressed={look.keepBg} onClick={() => setLook((l) => ({ ...l, keepBg: true }))}>원래</button></div>
+      <Slide name="아래로 갈수록 밝게" v={look.bg.grad} min={0} max={100} unit="%" off={look.keepBg} set={(grad) => bg({ grad })} />
+      <Slide name="인물 뒤 배경 빛" v={look.bg.glow} min={0} max={100} unit="%" off={look.keepBg} set={(glow) => bg({ glow })} />
+      {!look.keepBg && <button className="btn s" onClick={brush}>머리카락·어깨 경계 다듬기</button>}</div>
+    <div className="card"><h2>조명</h2>
+      <Slide name="얼굴 화사하게" v={look.off.face ? 0 : look.fix.face} min={0} max={100} unit="%" set={(face) => setLook((l) => ({ ...l, off: { ...l.off, face: false }, fix: { ...l.fix, face } }))} />
+      <Slide name="빛 방향 (왼쪽 – 오른쪽)" v={look.dir} min={-100} max={100} set={(dir) => setLook((l) => ({ ...l, dir }))} /></div>
+    <div className="card"><h2>구도</h2>
+      <div className="opts" style={{ marginBottom: 10 }}>{SIZES.map(([z, n]) => <button key={z} aria-pressed={look.cp.zoom === z} onClick={() => cp({ zoom: z })}>{n}</button>)}</div>
+      <Slide name="인물 크기" v={look.cp.zoom} min={60} max={140} unit="%" set={(zoom) => cp({ zoom })} />
+      <Slide name="위아래 위치" v={look.cp.y} min={-15} max={15} set={(y) => cp({ y })} />
+      <Slide name="기울기" v={look.cp.rot} min={-12} max={12} unit="°" set={(rot) => cp({ rot })} /></div>
+    <div className="row" style={{ marginBottom: 12 }}><button className="btn s" onClick={() => { const b = base.current; setLook((l) => ({ ...l, mood: b.mood, bg: b.bg, dir: b.dir, cp: COMP, keepBg: b.keepBg, off: { ...l.off, face: b.off.face }, fix: { ...l.fix, face: b.fix.face } })); say("이 화면에 들어오기 전으로 되돌렸어요"); }}>되돌리기</button><button className="btn s" onClick={save}>이 연출 저장</button></div>
+    {mine.length > 0 && <div className="card"><h2>저장한 연출</h2><ul className="list saved">{mine.map((m, i) => <li key={m.name}><i style={{ background: m.bg.c }} />{m.name}
+      <button aria-label={`${m.name} 지우기`} onClick={() => { keepMine(mine.filter((_, n) => n !== i)); setLook((l) => (/^m\d/.test(l.mood) ? { ...l, mood: "my" } : l)); say(`'${m.name}'을 지웠어요`); }}>지우기</button></li>)}</ul></div>}
+  </>;
+}
+
+function Slot({ n, full, add, drop }: { n: number; full: boolean; add(f: File): void; drop(): void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  return <><input ref={ref} className="file" type="file" tabIndex={-1} aria-label={`${n}번째 사진 파일`} accept="image/*,.heic,.heif" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) add(f); }} />
+    <button className="btn s" onClick={() => (full ? drop() : ref.current?.click())}>{n}번째 {full ? "비우기" : "사진 넣기"}</button></>;
 }
 
 function Fixes({ look, setLook, face }: { look: Look; setLook(f: (l: Look) => Look): void; face: boolean }) {
@@ -391,9 +474,9 @@ function Compare({ a, b }: { a: HTMLCanvasElement; b: HTMLCanvasElement }) {
   return <div className="cmp"><canvas ref={ref} role="img" aria-label="전후 비교" /><input type="range" min={0} max={100} value={v} aria-label="전후 비교 위치" onChange={(e) => setV(+e.target.value)} /><span>전</span><span>후</span></div>;
 }
 
-function Result({ scene, look, preset, back, fresh, say, fail }: { scene: Scene; look: Look; preset: PresetKey; back(): void; fresh(): void; say(m: string): void; fail(m: string): void }) {
-  const [res] = useState(() => ({ o: output(scene, look, preset), a: output(scene, look, preset, true).c }));
-  const { o, a } = res, { c: out, p } = o, note = fitNote(o);
+function Result({ scene, look, cuts, name, preset, back, fresh, say, fail }: { scene: Scene; look: Look; cuts: Cut[]; name: string; preset: PresetKey; back(): void; fresh(): void; say(m: string): void; fail(m: string): void }) {
+  const [res] = useState(() => ({ o: output(scene, look, preset, false, cuts), a: output(scene, look, preset, true, cuts).c }));
+  const { o, a } = res, { c: out } = o, p = PRESETS[preset], note = fitNote(o, look.cp);
   const [fmt, setFmt] = useState<Fmt>("image/jpeg");
   const [file, setFile] = useState<File | null>(null);
   const [share, setShare] = useState(false);
@@ -403,11 +486,11 @@ function Result({ scene, look, preset, back, fresh, say, fail }: { scene: Scene;
     let live = true;
     const d = new Date(), day = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}`;
     setFile(null);
-    toFile(out, fmt, `프로필_${p.file}_${day}.${fmt === "image/png" ? "png" : "jpg"}`)
+    toFile(out, fmt, `프로필_${p.file}${look.lay === "one" ? "" : look.lay === "three" ? "_세컷" : "_테두리"}_${day}.${fmt === "image/png" ? "png" : "jpg"}`)
       .then((f) => { if (!live) return; setFile(f); setShare(!!navigator.canShare?.({ files: [f] })); })
       .catch((e) => live && fail(e instanceof PhotoError ? e.message : "사진 파일을 만들지 못했어요."));
     return () => { live = false; };
-  }, [out, fmt, p, fail]);
+  }, [out, fmt, p, fail, look.lay]);
   const save = () => {
     if (!file) return;
     const url = URL.createObjectURL(file), l = document.createElement("a");
@@ -423,8 +506,8 @@ function Result({ scene, look, preset, back, fresh, say, fail }: { scene: Scene;
   return <div className="two">
     <div className="stick"><div className="stage"><Compare a={a} b={out} /></div><p className="sm" style={{ textAlign: "center" }}>사진을 좌우로 밀어 전후를 비교하세요</p></div>
     <div>
-      <div className="card"><div className="btw"><h2 style={{ margin: 0 }}>{p.name}</h2><b>{file ? `${Math.ceil(file.size / 1024)}KB` : "…"}</b></div>
-        <p className="sm" style={{ margin: "4px 0 0" }}>{p.w} × {p.h} 픽셀{preset !== "sns" && ` · 인쇄하면 ${preset === "r34" ? "3 × 4" : "3.5 × 4.5"}cm`} · {look.keepBg ? "원래 배경" : MOODS[look.mood].name} · 보정 {look.amt}%</p></div>
+      <div className="card"><div className="btw"><h2 style={{ margin: 0 }}>{p.name}{look.lay !== "one" && ` · ${LAYS[look.lay].name}`}</h2><b>{file ? `${Math.ceil(file.size / 1024)}KB` : "…"}</b></div>
+        <p className="sm" style={{ margin: "4px 0 0" }}>{out.width} × {out.height} 픽셀{preset !== "sns" && look.lay !== "three" && ` · 인쇄하면 ${preset === "r34" ? "3 × 4" : "3.5 × 4.5"}cm`} · {name} · 보정 {look.amt}%</p></div>
       <div className="card"><h2>파일 종류</h2><div className="opts n2">
         <button aria-pressed={fmt === "image/jpeg"} onClick={() => setFmt("image/jpeg")}>JPG<small>대부분 이걸로 충분해요</small></button>
         <button aria-pressed={fmt === "image/png"} onClick={() => setFmt("image/png")}>PNG<small>더 크고 손실 없음</small></button></div></div>
@@ -442,7 +525,8 @@ function Help() {
   return <><h1>도움말</h1><div className="two">
     <div>
       <div className="card"><h2>잘 나오는 사진</h2><p>밝은 곳에서 정면을 보고, 머리 위와 어깨 옆에 여유를 두고 찍으세요. 벽과 옷 색이 다르면 배경이 더 깔끔하게 지워집니다. 짧은 쪽이 600픽셀보다 큰 사진이 좋습니다.</p></div>
-      <div className="card"><h2>지금 되는 것</h2><p>배경 지우기와 분위기 배경 7종, 얼굴 화사하게, 잡티·흉터·다크서클 정리, 규격에 맞춰 저장하기가 됩니다. 직접 연출과 촬영은 준비하고 있습니다.</p></div>
+      <div className="card"><h2>지금 되는 것</h2><p>배경 지우기와 분위기 배경 7종, 얼굴 화사하게, 잡티·흉터·다크서클 정리, 배경·조명·구도 직접 연출, 세 컷과 흰 테두리, 안내선 촬영, 규격에 맞춰 저장하기가 됩니다. 용량 맞추기와 인화지 배치는 준비하고 있습니다.</p></div>
+      <div className="card"><h2>카메라가 안 켜져요</h2><p>주소창 옆 자물쇠(또는 설정) 표시를 눌러 카메라를 허용으로 바꾸고 새로고침하세요. 그래도 안 되면 촬영 화면의 ‘폰 카메라로 찍기’를 누르세요.</p></div>
       <div className="card"><h2>저장한 사진이 안 보여요</h2><p>안드로이드는 내 파일의 다운로드 폴더에, 아이폰은 파일 앱의 다운로드에 들어갑니다. 사진첩에 넣으려면 ‘사진첩·다른 앱으로 보내기’를 누르세요.</p></div>
     </div>
     <div>

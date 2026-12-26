@@ -45,3 +45,38 @@ export function clampFace(W: number, H: number, f: Box): Box {
 
 /** 사진을 시계 방향으로 90도 돌렸을 때 얼굴 상자의 새 위치 */
 export const turnFace = (H: number, f: Box): Box => ({ x: H - f.y - f.h, y: f.x, w: f.h, h: f.w });
+
+/** 구도: 인물 크기(%), 위아래 위치(%), 기울기(도) */
+export type Comp = { zoom: number; y: number; rot: number };
+export const COMP: Comp = { zoom: 100, y: 0, rot: 0 };
+
+/** 구도를 적용한 자를 영역. 그림은 얼굴 가운데를 축으로 rot만큼 돌려 그린다.
+ *  sideY: 몸이 사진 좌우 끝에 닿기 시작하는 높이. 그 아래에서 사진 밖을 비추면 잘린 팔이 보이므로 안으로 밀거나 줄인다.
+ *  openTop=false(원래 배경)이면 네 모서리가 모두 사진 안에 있어야 한다. */
+export function frame(W: number, H: number, face: Box, p: { w: number; h: number; head: number }, cp: Comp, openTop: boolean, sideY: number): { box: Box; fit: Fit } {
+  const ratio = p.w / p.h, a = (-cp.rot * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
+  const fx = face.x + face.w / 2, fy = face.y + face.h / 2, side = openTop ? sideY : -Infinity;
+  const h0 = face.h / p.head / (cp.zoom / 100);
+  let h = h0;
+  for (let n = 0; n < 160; n++, h *= 0.985) {
+    const w = h * ratio, x0 = fx - w / 2, y0 = fy + h * 0.08 - h / 2 - (cp.y / 100) * h;
+    let x = x0, y = y0, bad = true;
+    for (let t = 0; t < 8 && bad; t++) {
+      let l = 0, r = 0, u = 0, d = 0;
+      for (let k = 0; k <= 16; k++) for (const e of [0, 1]) {
+        const dx = x + e * w - fx, dy = y + (k / 16) * h - fy, px = fx + dx * cos - dy * sin, py = fy + dx * sin + dy * cos;
+        if (py > H) d = Math.max(d, py - H);
+        if (!openTop && py < 0) u = Math.max(u, -py);
+        if (py > side) { if (px < 0) l = Math.max(l, -px); if (px > W) r = Math.max(r, px - W); }
+      }
+      bad = Math.max(l, r, u, d) > 0.5;
+      if (!bad) break;
+      if ((l > 0.5 && r > 0.5) || (u > 0.5 && d > 0.5)) break; // 양쪽이 다 모자라면 줄이는 수밖에 없다
+      x += l > 0.5 ? l * 1.01 : r > 0.5 ? -r * 1.01 : 0; y += d > 0.5 ? -d * 1.01 : u > 0.5 ? u * 1.01 : 0;
+    }
+    if (bad) continue;
+    const fit: Fit = h < h0 * 0.98 ? "shrink" : Math.abs(x - x0) > h * 0.01 || Math.abs(y - y0) > h * 0.01 ? "shift" : "none";
+    return { box: { x, y, w, h }, fit };
+  }
+  return cropBox(W, H, face, { ...p, name: "", note: "", file: "" }, openTop);
+}
