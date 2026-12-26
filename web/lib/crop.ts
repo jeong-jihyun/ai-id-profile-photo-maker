@@ -1,13 +1,32 @@
 export type Box = { x: number; y: number; w: number; h: number };
-export type PresetKey = "sns" | "r34" | "p35";
+type BaseKey = "sns" | "r34" | "p35" | "jk" | "sr";
+/** 정해 둔 규격 이름, 또는 사용자가 넣은 "가로x세로" 픽셀 */
+export type PresetKey = BaseKey | `${number}x${number}`;
 export type Preset = { name: string; note: string; w: number; h: number; head: number; file: string; /** 인쇄 크기 */ cm?: string };
 
 /** head: 머리(머리 끝~턱)가 사진 세로에서 차지하는 비율. 파이썬 profilephoto/make.py 와 같은 값. */
-export const PRESETS: Record<PresetKey, Preset> = {
+export const PRESETS: Record<BaseKey, Preset> = {
   sns: { name: "SNS 정사각형", note: "800 × 800", w: 800, h: 800, head: 0.45, file: "SNS" },
   r34: { name: "이력서 3×4", note: "354 × 472", w: 354, h: 472, head: 0.55, file: "이력서3x4", cm: "3 × 4" },
   p35: { name: "3.5×4.5", note: "연습용", w: 413, h: 531, head: 0.6, file: "3.5x4.5", cm: "3.5 × 4.5" },
+  // 채용 사이트 규격은 바뀔 수 있다(2026년 7월 안내 기준). 화면에도 그렇게 적는다
+  jk: { name: "잡코리아", note: "103 × 132", w: 103, h: 132, head: 0.55, file: "잡코리아" },
+  sr: { name: "사람인", note: "100 × 140", w: 100, h: 140, head: 0.55, file: "사람인" },
 };
+export const SIDE = { min: 60, max: 2000 };
+/** 사용자가 넣은 가로·세로가 쓸 수 있는 값인지. 너무 길쭉하면 얼굴이 들어가지 않는다 */
+export const sizeOk = (w: number, h: number) => [w, h].every((n) => Number.isInteger(n) && n >= SIDE.min && n <= SIDE.max) && w / h >= 0.5 && w / h <= 1.5;
+const made = new Map<string, Preset>(); // 같은 크기에는 늘 같은 값을 돌려준다(화면이 바뀐 줄 알고 다시 만들지 않게)
+export function presetOf(k: PresetKey): Preset {
+  if (k in PRESETS) return PRESETS[k as BaseKey];
+  const old = made.get(k); if (old) return old;
+  const [w, h] = k.split("x").map(Number);
+  if (!sizeOk(w, h)) return PRESETS.r34;
+  const p: Preset = { name: "직접 입력", note: `${w} × ${h}`, w, h, head: w / h > 0.9 ? 0.45 : 0.55, file: `${w}x${h}` };
+  made.set(k, p); return p;
+}
+/** 인쇄 규격을 같은 실제 크기의 큰 사진으로 저장할 때의 배율. 세로가 약 1200픽셀이 된다 */
+export const bigScale = (p: Preset) => (p.cm ? (p.w === 354 ? 1200 / 472 : 1350 / 531) : 0);
 
 export type Fit = "none" | "shift" | "shrink";
 
@@ -85,3 +104,17 @@ export function frame(W: number, H: number, face: Box, p: { w: number; h: number
 
 /** 자를 영역에서 거꾸로 짐작한 머리 상자. 얼굴을 자동으로 찾지 못했을 때 쓴다 */
 export const faceFrom = (b: Box, head: number): Box => { const h = b.h * head, w = h * 0.76; return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h * 0.42 - h / 2, w, h }; };
+
+/** 두 눈이 수평이 되게 돌릴 각도. 1도보다 작으면 그대로 두고 12도까지만 돌린다 */
+export function levelAngle(lm: { x: number; y: number }[] | null): number {
+  if (!lm) return 0;
+  const a = (Math.atan2(lm[263].y - lm[33].y, lm[263].x - lm[33].x) * 180) / Math.PI;
+  return Math.abs(a) < 1 ? 0 : Math.max(-12, Math.min(12, -Math.round(a * 2) / 2));
+}
+/** 얼굴 가운데를 축으로 돌려 그린 영역이 원본 사진에서 차지하는 범위 */
+export function spread(b: Box, f: Box, rot: number): Box {
+  const a = (-rot * Math.PI) / 180, fx = f.x + f.w / 2, fy = f.y + f.h / 2, c = Math.cos(a), n = Math.sin(a);
+  const p = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([u, v]) => { const dx = b.x + u * b.w - fx, dy = b.y + v * b.h - fy; return [fx + dx * c - dy * n, fy + dx * n + dy * c]; });
+  const x = Math.min(...p.map((q) => q[0])), y = Math.min(...p.map((q) => q[1]));
+  return { x, y, w: Math.max(...p.map((q) => q[0])) - x, h: Math.max(...p.map((q) => q[1])) - y };
+}

@@ -1,11 +1,10 @@
-/** 저장 파일에 300dpi를 적는다. 인쇄할 때 3×4cm 같은 실제 크기로 나오게 하기 위함. */
-const DPI = 300;
+/** 저장 파일에 인쇄 밀도(보통 300dpi)를 적는다. 인쇄할 때 3×4cm 같은 실제 크기로 나오게 하기 위함. */
 
-export function setDpi(bytes: Uint8Array, type: "image/jpeg" | "image/png"): Uint8Array<ArrayBuffer> {
-  return type === "image/jpeg" ? jpeg(bytes) : png(bytes);
+export function setDpi(bytes: Uint8Array, type: "image/jpeg" | "image/png", dpi = 300): Uint8Array<ArrayBuffer> {
+  return type === "image/jpeg" ? jpeg(bytes, Math.round(dpi)) : png(bytes, dpi);
 }
 
-function jpeg(b: Uint8Array): Uint8Array<ArrayBuffer> {
+function jpeg(b: Uint8Array, DPI: number): Uint8Array<ArrayBuffer> {
   const jfif = b[2] === 0xff && b[3] === 0xe0 && b[6] === 0x4a && b[7] === 0x46;
   if (jfif) {
     const o = new Uint8Array(b);
@@ -18,7 +17,7 @@ function jpeg(b: Uint8Array): Uint8Array<ArrayBuffer> {
   return o;
 }
 
-function png(b: Uint8Array): Uint8Array<ArrayBuffer> {
+function png(b: Uint8Array, DPI: number): Uint8Array<ArrayBuffer> {
   const ppm = Math.round(DPI / 0.0254);
   const chunk = new Uint8Array(21);
   const v = new DataView(chunk.buffer);

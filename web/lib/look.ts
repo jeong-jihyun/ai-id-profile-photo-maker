@@ -1,5 +1,5 @@
 /** 분위기·조명·보정값과 최종 합성 */
-import { COMP, frame, PRESETS, type Box, type Comp, type Fit, type PresetKey } from "./crop.ts";
+import { COMP, frame, levelAngle, presetOf, PRESETS, type Box, type Comp, type Fit, type PresetKey } from "./crop.ts";
 import { findFaces, matte, type Pt } from "./ai.ts";
 import { blobOf, canvasOf, makeCanvas, type Photo } from "./photo.ts";
 import { cleanEdges, findSpots, heal, mapFace, underEyes, type FaceMap, type Spot } from "./retouch.ts";
@@ -89,7 +89,7 @@ export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: strin
   const cx = face.x + face.w / 2, cy = face.y + face.h / 2, H0 = Math.min(p.h, face.h * 3), W0 = Math.min(p.w, face.h * 2.9);
   let x = Math.max(0, Math.min(p.w - W0, cx - W0 / 2)), y = Math.max(0, Math.min(p.h - H0, cy - H0 * 0.42)), x1 = x + W0, y1 = y + H0;
   if (need) { x = Math.max(0, Math.min(x, need.x)); y = Math.max(0, Math.min(y, need.y)); x1 = Math.min(p.w, Math.max(x1, need.x + need.w)); y1 = Math.min(p.h, Math.max(y1, need.y + need.h)); }
-  const W = x1 - x, H = y1 - y, k = Math.min(1, 1500 / Math.max(W, H));
+  const W = x1 - x, H = y1 - y, k = Math.min(1, 1900 / Math.max(W, H));
   const { c: raw, g } = makeCanvas(W * k, H * k);
   g.drawImage(p.canvas, x, y, W, H, 0, 0, raw.width, raw.height);
   const w = raw.width, h = raw.height, box: Box = { x: (face.x - x) * k, y: (face.y - y) * k, w: face.w * k, h: face.h * k };
@@ -199,9 +199,15 @@ export type Cut = { scene: Scene; spots: Spot[] } | null;
 const VARY: Partial<Comp>[] = [{ zoom: 118, rot: 5 }, { zoom: 78, rot: -3 }];
 
 export type Output = { c: HTMLCanvasElement; fit: Fit; small: boolean };
-export function output(s: Scene, l: Look, k: PresetKey, before = false, cuts: Cut[] = []): Output {
-  const p = PRESETS[k], gap = Math.round(p.w * 0.06);
-  const one = (sc: Scene, lk: Look, w: number, h: number) => { const { box, fit } = frame(sc.raw.width, sc.raw.height, sc.face, { w, h, head: p.head }, lk.cp, !lk.keepBg, sc.sideY, lk.crop); return { c: compose(sc, lk, box, w, h, before, lk.cp.rot), fit, small: box.h < h * 0.8 }; };
+export function output(s: Scene, l: Look, k: PresetKey, before = false, cuts: Cut[] = [], scale = 1): Output {
+  const o = presetOf(k), p = { ...o, w: Math.round(o.w * scale), h: Math.round(o.h * scale) }, gap = Math.round(p.w * 0.06);
+  const one = (sc: Scene, lk: Look, w: number, h: number) => { const { box, fit } = frame(sc.raw.width, sc.raw.height, sc.face, { w, h, head: p.head }, lk.cp, !lk.keepBg, sc.sideY, lk.crop); 
+    // 아주 작은 규격은 크게 만든 뒤 반씩 줄여야 또렷하다
+    let m = 1; while (h * m < 400) m *= 2;
+    let c = compose(sc, lk, box, w * m, h * m, before, lk.cp.rot);
+    for (; m > 1; m /= 2) { const t = makeCanvas((w * m) / 2, (h * m) / 2); t.g.drawImage(c, 0, 0, t.c.width, t.c.height); c = t.c; }
+    return { c, fit, small: box.h < h * 0.8 };
+  };
   if (l.lay === "one") return one(s, l, p.w, p.h);
   const { c, g } = makeCanvas(l.lay === "three" ? p.w * 3 + gap * 4 : p.w, l.lay === "three" ? p.h + gap * 2 : p.h);
   g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
@@ -210,22 +216,22 @@ export function output(s: Scene, l: Look, k: PresetKey, before = false, cuts: Cu
   g.drawImage(first.c, gap, gap);
   VARY.forEach((v, i) => {
     const t = cuts[i], cp = { ...l.cp, zoom: (l.cp.zoom * (v.zoom ?? 100)) / 100, rot: l.cp.rot + (v.rot ?? 0) };
-    const o = t ? one(t.scene, { ...l, crop: null, spots: t.spots, keepBg: l.keepBg || t.scene.noMatte }, p.w, p.h) : one(s, { ...l, cp }, p.w, p.h);
+    const o = t ? one(t.scene, { ...l, crop: null, cp: { ...l.cp, rot: levelAngle(t.scene.lm) }, spots: t.spots, keepBg: l.keepBg || t.scene.noMatte }, p.w, p.h) : one(s, { ...l, cp }, p.w, p.h);
     g.drawImage(o.c, gap * (i + 2) + p.w * (i + 1), gap);
   });
   return { ...first, c };
 }
 export function thumb(s: Scene, l: Look, w: number) {
-  const p = PRESETS.r34, { box } = frame(s.raw.width, s.raw.height, s.face, p, COMP, !l.keepBg, s.sideY, l.crop);
-  return compose(s, l, box, w, Math.round((w * p.h) / p.w));
+  const p = PRESETS.r34, { box } = frame(s.raw.width, s.raw.height, s.face, p, { ...COMP, rot: l.cp.rot }, !l.keepBg, s.sideY, l.crop);
+  return compose(s, l, box, w, Math.round((w * p.h) / p.w), false, l.cp.rot);
 }
 /** 보정 화면에서 크게 보여 줄 얼굴 영역 */
 export const zoomBox = (s: Scene): Box => { const f = s.face, h = Math.min(s.raw.height, f.h * 1.08), w = Math.min(s.raw.width, h * 0.86); return { x: Math.max(0, Math.min(s.raw.width - w, f.x + f.w / 2 - w / 2)), y: Math.max(0, Math.min(s.raw.height - h, f.y + f.h * 0.52 - h / 2)), w, h }; };
 
 /** 원본 사진에서 잘릴 영역. 사진 확인의 상자와 결과가 모두 이 값을 쓴다. custom: 사용자가 잡은 상자 */
-export function cropOf(p: Photo, s: Scene, k: PresetKey, openTop: boolean, custom: Box | null) {
+export function cropOf(p: Photo, s: Scene, k: PresetKey, openTop: boolean, custom: Box | null, rot = 0) {
   const { x, k: z, y } = s.at, full = x < 0.5 && x + s.raw.width / z > p.w - 1; // 작업판 옆면이 사진 옆면과 같을 때만 몸 높이를 믿을 수 있다
-  return frame(p.w, p.h, s.found, PRESETS[k], COMP, openTop, full ? y + s.sideY / z : -Infinity, custom);
+  return frame(p.w, p.h, s.found, presetOf(k), { ...COMP, rot }, openTop, full ? y + s.sideY / z : -Infinity, custom);
 }
 export const toScene = (s: Scene, b: Box): Box => ({ x: (b.x - s.at.x) * s.at.k, y: (b.y - s.at.y) * s.at.k, w: b.w * s.at.k, h: b.h * s.at.k });
 export const toPhoto = (s: Scene, b: Box): Box => ({ x: b.x / s.at.k + s.at.x, y: b.y / s.at.k + s.at.y, w: b.w / s.at.k, h: b.h / s.at.k });

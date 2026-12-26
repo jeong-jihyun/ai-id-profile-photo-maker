@@ -7,6 +7,7 @@ const csp = [
   "connect-src 'self' blob: data:",
   "img-src 'self' blob: data:",
   "form-action 'self'",
+  "worker-src 'self' blob:",
   "object-src 'none'",
   "base-uri 'self'",
   "frame-ancestors 'self'",
@@ -36,6 +37,9 @@ const config: NextConfig = {
     }, {
       source: "/ai/lib/:file*",
       headers: [{ key: "Cache-Control", value: "public, max-age=604800" }],
+    }, {
+      source: "/sw.js",
+      headers: [{ key: "Cache-Control", value: "no-cache" }],
     }];
   },
 };

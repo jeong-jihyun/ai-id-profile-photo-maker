@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { layout } from "../lib/print.ts";
-import { COMP, faceFrom, frame, cropBox, PRESETS, startFace, clampFace, turnFace, type PresetKey } from "../lib/crop.ts";
+import { layout, PAPERS } from "../lib/print.ts";
+import { bigScale, COMP, faceFrom, levelAngle, presetOf, sizeOk, spread, frame, cropBox, PRESETS, startFace, clampFace, turnFace, type PresetKey } from "../lib/crop.ts";
 import { checkPixels } from "../lib/quality.ts";
 import { setDpi } from "../lib/dpi.ts";
 
@@ -26,7 +26,7 @@ test("어떤 상자를 줘도 자른 영역은 사진 안, 비율은 규격 그�
     const W = 200 + rnd() * 4000, H = 200 + rnd() * 4000;
     const f = clampFace(W, H, { x: rnd() * W, y: rnd() * H, w: rnd() * W, h: rnd() * H });
     assert.ok(inside(W, H, f));
-    for (const k of Object.keys(PRESETS) as PresetKey[]) {
+    for (const k of Object.keys(PRESETS) as (keyof typeof PRESETS)[]) {
       const { box } = cropBox(W, H, f, PRESETS[k]);
       assert.ok(inside(W, H, box)); assert.ok(Math.abs(box.w / box.h - PRESETS[k].w / PRESETS[k].h) < 1e-6);
     }
@@ -145,4 +145,22 @@ test("4×6 인화지에 3×4는 9장, 3.5×4.5는 8장이 겹치지 않고 여�
     s.cells.forEach((a, i) => { assert.ok(a.x >= 35 && a.y >= 35 && a.x + p.w <= s.w - 35 && a.y + p.h <= s.h - 35);
       s.cells.slice(i + 1).forEach((b) => assert.ok(Math.abs(a.x - b.x) >= p.w + 20 || Math.abs(a.y - b.y) >= p.h + 20)); });
   }
+});
+test("5×7과 A4에도 여백 안에 겹치지 않게 놓는다", () => {
+  for (const k of ["p57", "a4"] as const) for (const p of [PRESETS.r34, PRESETS.p35]) {
+    const s = layout(p.w, p.h, k), m = PAPERS[k].margin; assert.ok(s.n > layout(p.w, p.h).n);
+    for (const a of s.cells) assert.ok(a.x >= m && a.y >= m && a.x + p.w <= s.w - m && a.y + p.h <= s.h - m);
+  }
+});
+test("직접 넣은 크기와 고화질 배율", () => {
+  assert.deepEqual([presetOf("160x200").w, presetOf("160x200").h], [160, 200]);
+  assert.equal(presetOf("160x200"), presetOf("160x200"));
+  assert.equal(presetOf("9999x10"), PRESETS.r34); assert.ok(!sizeOk(100, 500) && !sizeOk(10, 10) && sizeOk(900, 1200));
+  const z = bigScale(PRESETS.r34); assert.deepEqual([Math.round(354 * z), Math.round(472 * z)], [900, 1200]);
+  const y = bigScale(PRESETS.p35); assert.deepEqual([Math.round(413 * y), Math.round(531 * y)], [1050, 1350]);
+});
+test("기울어진 얼굴은 두 눈이 수평이 되는 만큼만 돌린다", () => {
+  const lm = (d: number) => { const a = Array.from({ length: 468 }, () => ({ x: 0, y: 0 })), t = (d * Math.PI) / 180; a[33] = { x: 100, y: 100 }; a[263] = { x: 100 + 90 * Math.cos(t), y: 100 + 90 * Math.sin(t) }; return a; };
+  assert.equal(levelAngle(lm(6)), -6); assert.equal(levelAngle(lm(-4)), 4); assert.equal(levelAngle(lm(0.6)), 0); assert.equal(levelAngle(lm(30)), -12); assert.equal(levelAngle(null), 0);
+  const v = spread({ x: 0, y: 0, w: 100, h: 100 }, { x: 40, y: 40, w: 20, h: 20 }, 10); assert.ok(v.x < 0 && v.w > 100 && Math.abs(v.x + v.w / 2 - 50) < 1e-6);
 });
