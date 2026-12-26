@@ -32,6 +32,8 @@ for (const [w, h] of sizes) {
   for (const p of pages) {
     consoleErrors = [];
     const res = await page.goto(base + p, { waitUntil: "networkidle" }).catch((e) => ({ status: () => 0, err: e }));
+    // AI가 사진을 살피는 동안의 안내 화면이 사라질 때까지 기다린다
+    await page.waitForTimeout(400); await page.waitForSelector(".busy", { state: "detached", timeout: 90000 }).catch(() => {}); await page.waitForTimeout(500);
     await page.waitForTimeout(400);
     const r = await page.evaluate(() => {
       const d = document.documentElement;

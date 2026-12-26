@@ -26,7 +26,7 @@ main.wrap{padding:18px 20px 48px}
 .steps{display:flex;gap:8px;margin:0 0 18px;padding:0;list-style:none;font-size:14px;color:var(--sub)}.steps li{flex:1;border-top:4px solid var(--line);padding-top:7px}.steps [aria-current]{border-color:var(--blue);color:var(--ink);font-weight:700}
 .hero{background:linear-gradient(140deg,#e2eaff,#fbe6df);border-radius:22px;padding:22px 16px;display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:18px}
 .hero figure{margin:0;text-align:center;font-size:14px;font-weight:600;width:36%;max-width:170px}.hero figure+figure{width:42%;max-width:200px}.hero img{border-radius:12px;box-shadow:0 12px 26px #23385c30;margin-bottom:8px;width:100%;height:auto}
-.btn+.card{margin-top:14px}.tries>div{display:flex;gap:10px}.tries button{flex:1;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:14px;padding:8px;font-weight:600;font-size:15px;text-align:left}.tries img{width:52px;height:68px;object-fit:cover;border-radius:9px;flex:none}.tries p{margin:10px 0 0}
+.btn+.card{margin-top:14px}.tries>div{display:flex;gap:10px}.tries button{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;border:1px solid var(--line);border-radius:14px;padding:8px;font-weight:600;font-size:15px;text-align:left}.tries span{display:flex;gap:6px;width:100%}.tries img{flex:1;width:50%;height:auto;aspect-ratio:3/4;object-fit:cover;border-radius:9px}.tries p{margin:10px 0 0}
 .list{margin:0;padding:0;list-style:none}.list li{padding:10px 0;border-top:1px solid var(--line)}.list li:first-child{border:0;padding-top:0}.list li:last-child{padding-bottom:0}.list b{display:block}
 .chk li{display:flex;justify-content:space-between;gap:12px}.chk b{color:var(--blue-d);text-align:right}.chk .bad b{color:var(--red-d)}
 .file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
@@ -42,3 +42,12 @@ main.wrap{padding:18px 20px 48px}
 .busy{position:fixed;inset:0;background:#f7f8fae6;z-index:8;display:grid;place-content:center;text-align:center;font-weight:700;padding:20px;gap:14px;justify-items:center}.busy:before{content:"";width:38px;height:38px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--blue);animation:r .8s linear infinite}@keyframes r{to{transform:rotate(1turn)}}
 @media(max-width:719px){.edit .stick{position:sticky;top:59px;z-index:3;background:var(--bg);padding-top:2px}.edit .stage{padding:12px;margin-bottom:12px}.edit .stage canvas{max-height:36vh}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.opts.n4{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:12px}.n4 button{font-size:14px}
+.moods button{padding:6px 5px 8px}.moods i{display:block;aspect-ratio:4/5;border-radius:9px;overflow:hidden;margin-bottom:7px}.moods canvas{width:100%;height:100%;object-fit:cover;object-position:50% 30%}
+.fx{padding:11px 0;border-top:1px solid var(--line)}.fx:first-child{border:0;padding-top:0}.fx label{font-weight:600}.fx output{margin-left:auto;font-size:14px;color:var(--sub);white-space:nowrap}
+.fx input[type=checkbox]{appearance:none;width:48px;height:28px;border-radius:20px;background:#c9d0dc;position:relative;margin:0;flex:none;cursor:pointer}.fx input[type=checkbox]:before{content:"";position:absolute;inset:-8px}.fx input[type=checkbox]:after{content:"";position:absolute;left:3px;top:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:left .15s}.fx input:checked{background:var(--blue)}.fx input:checked:after{left:23px}
+input[type=range]{width:100%;height:44px;accent-color:var(--blue);margin:0}
+.fixing .stage{cursor:pointer}.hold{user-select:none;-webkit-user-select:none;touch-action:none}.paint{touch-action:none;cursor:crosshair}
+@media(max-width:719px){.edit.fixing .stage canvas{max-height:42vh}}@media(min-width:720px){.edit.fixing .stage canvas{max-height:min(66vh,620px)}}
+.cmp{position:relative}.stage .cmp canvas{max-height:min(52vh,520px)}.cmp input{position:absolute;inset:0;height:100%;opacity:0;cursor:ew-resize;touch-action:pan-y}.cmp:has(input:focus-visible){outline:3px solid #9db4f2;outline-offset:3px}.cmp span{position:absolute;top:8px;left:8px;background:#11151fb3;color:#fff;border-radius:8px;padding:1px 9px;font-size:13px;pointer-events:none}.cmp span+span{left:auto;right:8px}
+.busy{white-space:pre-line}

@@ -1,4 +1,3 @@
-import { type Box, type Preset } from "./crop.ts";
 import { checkPixels, type Quality } from "./quality.ts";
 import { setDpi } from "./dpi.ts";
 
@@ -71,19 +70,6 @@ export function turn(p: Photo): Photo {
   const { c, g } = makeCanvas(p.h, p.w);
   g.translate(p.h, 0); g.rotate(Math.PI / 2); g.drawImage(p.canvas, 0, 0);
   return { ...p, canvas: c, w: c.width, h: c.height };
-}
-
-/** 자르고 규격 크기로 줄인다. 크게 줄일 때는 절반씩 나눠 줄여 계단 현상을 막는다. */
-export function render(src: HTMLCanvasElement, b: Box, p: Preset): HTMLCanvasElement {
-  let cur = src, x = b.x, y = b.y, w = b.w, h = b.h;
-  while (w > p.w * 2) {
-    const n = makeCanvas(w / 2, h / 2);
-    n.g.drawImage(cur, x, y, w, h, 0, 0, n.c.width, n.c.height);
-    cur = n.c; x = 0; y = 0; w = n.c.width; h = n.c.height;
-  }
-  const { c, g } = makeCanvas(p.w, p.h);
-  g.drawImage(cur, x, y, w, h, 0, 0, p.w, p.h);
-  return c;
 }
 
 export async function toFile(c: HTMLCanvasElement, type: "image/jpeg" | "image/png", name: string): Promise<File> {

@@ -11,19 +11,20 @@ export const PRESETS: Record<PresetKey, Preset> = {
 
 export type Fit = "none" | "shift" | "shrink";
 
-/** 얼굴 상자를 기준으로 자를 영역. 사진 밖으로 나가면 안으로 밀고, 그래도 모자라면 줄인다(흰 띠를 만들지 않는다). */
-export function cropBox(W: number, H: number, face: Box, p: Preset): { box: Box; fit: Fit } {
+/** 얼굴 상자를 기준으로 자를 영역. 사진 밖으로 나가면 안으로 밀고, 그래도 모자라면 줄인다(흰 띠를 만들지 않는다).
+ *  openTop: 배경을 새로 칠할 때는 머리 위가 모자라도 배경으로 채울 수 있어 위로는 나가도 된다. */
+export function cropBox(W: number, H: number, face: Box, p: Preset, openTop = false): { box: Box; fit: Fit } {
   const ratio = p.w / p.h;
   let h = face.h / p.head;
   let fit: Fit = "none";
-  const max = Math.min(H, W / ratio);
+  const max = openTop ? W / ratio : Math.min(H, W / ratio);
   if (h > max * 1.01) fit = "shrink";
   h = Math.min(h, max);
   const w = h * ratio;
   const x0 = face.x + face.w / 2 - w / 2;
   const y0 = face.y + face.h / 2 + h * 0.08 - h / 2;
   const x = Math.max(0, Math.min(W - w, x0));
-  const y = Math.max(0, Math.min(H - h, y0));
+  const y = openTop ? Math.min(H - h, y0) : Math.max(0, Math.min(H - h, y0));
   if (fit === "none" && (Math.abs(x - x0) > h * 0.01 || Math.abs(y - y0) > h * 0.01)) fit = "shift";
   return { box: { x, y, w, h }, fit };
 }

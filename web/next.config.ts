@@ -25,7 +25,17 @@ const config: NextConfig = {
         { key: "Content-Security-Policy", value: csp },
         { key: "X-Content-Type-Options", value: "nosniff" },
         { key: "Referrer-Policy", value: "no-referrer" },
+        // 배경 지우기 AI가 CPU 여러 개를 함께 쓰게 해 준다
+        { key: "Cross-Origin-Opener-Policy", value: "same-origin" },
+        { key: "Cross-Origin-Embedder-Policy", value: "require-corp" },
       ],
+    }, {
+      // 큰 AI 파일은 한 번만 내려받는다. 파일을 바꾸면 이름의 버전도 바꿀 것.
+      source: "/ai/:file(.*onnx)",
+      headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+    }, {
+      source: "/ai/lib/:file*",
+      headers: [{ key: "Cache-Control", value: "public, max-age=604800" }],
     }];
   },
 };

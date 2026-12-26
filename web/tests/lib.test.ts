@@ -48,3 +48,47 @@ test("JPG에 300dpi가 적힌다", () => {
   assert.deepEqual([...setDpi(j, "image/jpeg").slice(13, 18)], [1, 1, 44, 1, 44]);
   const e = new Uint8Array([255, 216, 255, 225, 0, 4, 0, 0]); assert.equal(setDpi(e, "image/jpeg").length, 26);
 });
+
+// ── 2단계: 보정과 배경 ──
+import { blur, cleanEdges, findSpots, heal, type FaceMap, type Img } from "../lib/retouch.ts";
+import { keepMain } from "../lib/ai.ts";
+
+/** 고른 피부 위에 붉은 잡티, 가는 흉터, 검은 점을 하나씩 그린 시험용 얼굴 */
+function fakeSkin(): { im: Img; f: FaceMap } {
+  const w = 300, h = 300, data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const n = ((x * 7 + y * 13) % 5) - 2, p = (y * w + x) * 4; let c = [206 + n, 164 + n, 146 + n];
+    if (Math.hypot(x - 90, y - 90) < 5) c = [180, 105, 95];
+    if (Math.hypot(x - 210, y - 200) < 2.6) c = [70, 48, 42];
+    if (y > 225 && y < 250 && Math.abs(x - (y - 100)) < 1.6) c = [165, 95, 85];
+    data.set([...c, 255], p);
+  }
+  const skin = new Uint8Array(w * h).fill(1);
+  return { im: { data, w, h }, f: { x0: 0, y0: 0, w, h, skin, fw: 300, lum: 172, eye: 60 } };
+}
+test("잡티·흉터·점을 구분하고 점은 남긴다", () => {
+  const { im, f } = fakeSkin(), s = findSpots(im, f), at = (x: number, y: number) => s.find((t) => Math.hypot(t.x - x, t.y - y) < 8);
+  assert.equal(s.length, 3);
+  assert.equal(at(90, 90)?.kind, "spot"); assert.equal(at(138, 238)?.kind, "scar");
+  assert.equal(at(210, 200)?.kind, "mole"); assert.equal(at(210, 200)?.keep, true);
+});
+test("지운 자리는 주변 피부색이 되고, 먼 곳은 1도 바뀌지 않는다", () => {
+  const { im, f } = fakeSkin(), old = new Uint8ClampedArray(im.data), s = findSpots(im, f).filter((t) => !t.keep);
+  heal(im, s, f.fw, f);
+  for (const [x, y] of [[90, 90], [138, 238]]) { const p = (y * im.w + x) * 4; assert.ok(Math.abs(im.data[p] - 206) < 9 && Math.abs(im.data[p + 1] - 164) < 9, `${x},${y}: ${im.data.slice(p, p + 3)}`); }
+  for (const [x, y] of [[210, 200], [20, 20], [280, 40]]) { const p = (y * im.w + x) * 4; assert.deepEqual([...im.data.slice(p, p + 4)], [...old.slice(p, p + 4)]); }
+});
+test("고른 색은 흐려도 그대로다", () => { for (const v of blur(new Float32Array(400).fill(7), 20, 20, 3)) assert.ok(Math.abs(v - 7) < 1e-3); });
+test("사람에서 떨어진 조각만 지운다", () => {
+  const a = new Float32Array(100); for (let i = 0; i < 40; i++) a[i] = 1; a[99] = 0.9; keepMain(a, 10, 10);
+  assert.equal(a[99], 0); assert.equal(a[5], 1);
+});
+test("반투명한 테두리는 사람 색으로 바뀐다", () => {
+  const w = 40, h = 10, d = new Uint8ClampedArray(w * h * 4), a = new Uint8ClampedArray(w * h);
+  for (let i = 0; i < w * h; i++) { const x = i % w; a[i] = x < 18 ? 255 : x < 22 ? 100 : 0; d.set(x < 18 ? [30, 25, 25, 255] : [240, 240, 240, 255], i * 4); }
+  cleanEdges({ data: d, w, h }, a); assert.ok(d[(5 * w + 19) * 4] < 60);
+});
+test("배경을 새로 칠하면 머리 위로는 넘어가도 된다", () => {
+  const { box } = cropBox(900, 1200, { x: 300, y: 10, w: 300, h: 400 }, PRESETS.r34, true);
+  assert.ok(box.y < 0 && box.y + box.h <= 1200);
+});
