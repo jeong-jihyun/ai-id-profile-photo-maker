@@ -199,7 +199,7 @@ export default function Studio() {
       const [p, sc, cs] = await Promise.all([loadPhoto(w.photo, w.photoName), unpack(w.scene), Promise.all(w.cuts.map(async (c) => (c ? { scene: await unpack(c.scene), spots: c.spots } : null)))]);
       if (id !== run.current) return;
       const l = w.look, saved = /^m\d/.test(l.mood) && JSON.stringify(mine[+l.mood.slice(1)]?.bg) !== JSON.stringify(l.bg);
-      setPhoto(p); setScene(sc); setCuts(cs); setCustom(w.custom); setFound(w.found); setPreset(w.preset); setShot(false); setLook(saved ? { ...l, mood: "my" } : l);
+      setPhoto(p); setScene(sc); setCuts(cs); setCustom(w.custom); setFound(w.found); setPreset(w.preset); setShot(false); setLook({ ...l, fix: { ...NONE, ...l.fix }, ...(saved ? { mood: "my" } : {}) });
       shotId.current = w.id.split("|")[0]; has.current = true; go("edit");
     } catch (e) { console.warn(e); if (id === run.current) setError("이 작업을 열지 못했어요. 브라우저가 보관한 사진을 지웠을 수 있어요."); }
     finally { if (id === run.current) setBusy(""); }
@@ -418,7 +418,7 @@ function Edit({ scene, fit, look, setLook, preset, setPreset, cuts, addCut, drop
         <p className="sm">{scene.map ? <>사진에서 <b>파란 원은 지운 곳, 자몽색 원은 남긴 곳</b>이에요. 원을 누르면 바뀌고, 다른 곳을 누르면 그 자리도 지웁니다.</> : "얼굴을 찾지 못해 잡티와 다크서클은 고칠 수 없어요. 밝기와 색은 바꿀 수 있어요."}</p>
         <div className="row" style={{ marginBottom: 12 }}><button className="btn s hold" {...hold}>누르는 동안 원본</button><button className="btn s" onClick={() => setMarks(!marks)}>{marks ? "표시 숨기기" : "표시 보이기"}</button></div>
         <div className="row" style={{ marginBottom: 12 }}><button className="btn s" disabled={!past.length} onClick={undo}>한 번 취소</button><button className="btn s" disabled={clean} onClick={fresh}>보정 처음으로</button></div>
-        <div className="card"><p className="sm">아래에서 하나씩 끄거나 세기를 바꿀 수 있어요. 실제 적용은 위의 보정 정도에 맞춰져요.</p><Fixes look={look} setLook={setLook} face={!!scene.map} /></div>
+        <details className="card more"><summary>세밀 조정<small>그대로 두어도 괜찮아요</small></summary><p className="sm">하나씩 끄거나 세기를 바꿀 수 있어요. 실제 적용은 위의 보정 정도에 맞춰져요.</p><Fixes look={look} setLook={setLook} face={!!scene.map} /></details>
       </>}
       {tab === "my" && <Direct look={look} setLook={setLook} mine={mine} keepMine={keepMine} say={say} brush={() => setBrush(true)} locked={scene.noMatte} />}
       {tab === "size" && <div className="card"><h2>사진 규격</h2><Sizes preset={preset} setPreset={setPreset} /></div>}
@@ -532,7 +532,7 @@ function Slot({ n, full, add, drop }: { n: number; full: boolean; add(f: File): 
 }
 
 function Fixes({ look, setLook, face }: { look: Look; setLook(f: (l: Look) => Look): void; face: boolean }) {
-  return <>{(Object.keys(FIXES) as FixKey[]).filter((k) => face || !["spot", "scar", "dark"].includes(k)).map((k) => {
+  return <>{(Object.keys(FIXES) as FixKey[]).filter((k) => face || !["even", "spot", "scar", "dark"].includes(k)).map((k) => {
     const f = FIXES[k], v = look.fix[k], live = !look.off[k] && (f.unit || f.max ? true : !!v);
     return <div className="fx" key={k}>
       <div className="btw"><label htmlFor={`s-${k}`}>{f.name}</label>

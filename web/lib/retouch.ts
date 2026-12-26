@@ -3,7 +3,7 @@ import type { Pt } from "./ai.ts";
 
 export type Spot = { kind: "spot" | "scar" | "mole"; x: number; y: number; r: number; keep: boolean; mine?: boolean; px?: number[] };
 export type Img = { data: Uint8ClampedArray; w: number; h: number };
-export type FaceMap = { x0: number; y0: number; w: number; h: number; skin: Uint8Array; fw: number; lum: number; eye: number; /** 양쪽 입꼬리 */ corners?: Pt[] };
+export type FaceMap = { x0: number; y0: number; w: number; h: number; skin: Uint8Array; /** 얼굴 안쪽(눈·눈썹·입·콧구멍 제외). 그늘과 수염 자리도 들어간다 */ area: Uint8Array; fw: number; lum: number; eye: number; /** 양쪽 입꼬리 */ corners?: Pt[] };
 
 export const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 const EYES = [[33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7], [362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382]];
@@ -57,8 +57,9 @@ export function mapFace(im: Img, lm: Pt[]): FaceMap {
   }
   list.sort((a, b) => a - b);
   const lum = list[Math.floor(list.length * 0.55)] ?? 160, soft = blur(L, w, h, Math.max(1, fw * 0.012));
+  const area = new Uint8Array(skin);
   for (let i = 0; i < skin.length; i++) if (soft[i] < lum * 0.74) skin[i] = 0;
-  return { x0, y0, w, h, skin, fw, lum, eye: Math.max(lm[145].y, lm[374].y), corners: [lm[61], lm[291]] };
+  return { x0, y0, w, h, skin, area, fw, lum, eye: Math.max(lm[145].y, lm[374].y), corners: [lm[61], lm[291]] };
 }
 
 /** 주변보다 어둡거나 붉은 작은 점을 찾는다 */
@@ -112,8 +113,16 @@ function patch(d: Uint8ClampedArray, src: Uint8ClampedArray, W: number, x0: numb
   }
   const list: number[] = []; for (let i = 0; i < n; i++) if (U[i] === 1 && D[i] <= s.r * 2 + edge * 3) list.push(i);
   // 결: 밝기가 비슷한 옆자리에서 잔무늬만 옮긴다
-  const R = Math.ceil((s.r + edge) * 2.1), c0 = Math.round(s.y - y0) * w + Math.round(s.x - x0); let off = 0;
-  for (let k = 0; k < 8 && !off; k++) { const x = Math.round(s.x - x0 + Math.cos((k * Math.PI) / 4) * R), y = Math.round(s.y - y0 + Math.sin((k * Math.PI) / 4) * R); if (x > s.r && y > s.r && x < w - s.r && y < h - s.r && !U[y * w + x] && isSkin(x + x0, y + y0)) off = y * w + x - c0; }
+  // 안경테·머리카락이 지나는 자리의 무늬를 옮기면 줄이 생기므로, 여덟 방향 가운데 가장 잔잔한 곳만 쓴다
+  const R = Math.ceil((s.r + edge) * 2.1), c0 = Math.round(s.y - y0) * w + Math.round(s.x - x0), Lu = new Float32Array(n); let off = 0, calm = 6;
+  for (let i = 0; i < n; i++) Lu[i] = luma(src, at(i) * 4);
+  const Ls = blur(Lu, w, h, Math.max(1, fw * 0.005)), q = Math.ceil(s.r + edge);
+  for (let k = 0; k < 8; k++) {
+    const x = Math.round(s.x - x0 + Math.cos((k * Math.PI) / 4) * R), y = Math.round(s.y - y0 + Math.sin((k * Math.PI) / 4) * R);
+    if (x < q || y < q || x >= w - q || y >= h - q) continue;
+    let top = 0; for (let b = -q; b <= q && top < calm; b++) for (let a = -q; a <= q; a++) { const i = (y + b) * w + x + a; top = Math.max(top, U[i] ? 99 : Math.abs(Lu[i] - Ls[i])); }
+    if (top < calm) { calm = top; off = y * w + x - c0; }
+  }
   for (let c = 0; c < 3; c++) {
     const I = new Float32Array(n); for (let i = 0; i < n; i++) I[i] = src[at(i) * 4 + c];
     const Lo = blur(I, w, h, Math.max(1, fw * 0.005)), V = new Float32Array(n);
@@ -134,7 +143,7 @@ function patch(d: Uint8ClampedArray, src: Uint8ClampedArray, W: number, x0: numb
     }
     for (const i of list) {
       const a = clamp((s.r + edge - D[i]) / edge, 0, 1); if (!a) continue;
-      const j = i + off, g = off && j >= 0 && j < n ? clamp(I[j] - Lo[j], -8, 8) : 0, p = at(i) * 4 + c;
+      const j = i + off, g = off && j >= 0 && j < n ? clamp(I[j] - Lo[j], -5, 5) : 0, p = at(i) * 4 + c;
       d[p] = d[p] * (1 - a) + (V[i] + g) * a;
     }
   }
@@ -174,6 +183,66 @@ export function heal(im: Img, spots: Spot[], fw: number, f?: FaceMap) {
     const m = Math.ceil(s.r * 3 + fw * 0.02), x0 = Math.max(0, Math.floor(s.x) - m), y0 = Math.max(0, Math.floor(s.y) - m), w = Math.min(im.w, Math.floor(s.x) + m) - x0, h = Math.min(im.h, Math.floor(s.y) + m) - y0;
     if (w < 3 || h < 3) continue;
     patch(d, src, im.w, x0, y0, w, h, s, spots, fw, isSkin);
+  }
+}
+
+/** 사람 피부색은 밝기가 달라도 색의 방향이 거의 같다(영상에서 쓰는 피부색 기준선). 그 방향과 진하기의 한도 */
+const TONE = { angle: (125 * Math.PI) / 180, max: 0.2 };
+
+/** 피부톤 맞추기: 얼굴과 목의 누렇거나 붉은 얼룩을 그 사람의 평균 피부색으로 고르고, 조명 때문에 치우친 색을 되돌린다.
+ *  넓은 색 차이만 고치므로 결·이목구비·얼굴 윤곽은 그대로다. mask: 사람 영역(0~255) */
+export function evenSkin(im: Img, mask: Uint8ClampedArray, f: FaceMap) {
+  const k = Math.min(1, 560 / Math.max(im.w, im.h)), w = Math.max(2, Math.round(im.w * k)), h = Math.max(2, Math.round(im.h * k)), n = w * h, fw = f.fw * k, d = im.data;
+  const Y = new Float32Array(n), U = new Float32Array(n), V = new Float32Array(n), M = new Float32Array(n), F = new Float32Array(n), st = Math.max(1, Math.floor(1 / k / 2));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const X0 = Math.floor(x / k), Y0 = Math.floor(y / k), i = y * w + x; let a = 0, b = 0, c = 0, m = 0, q = 0, t = 0;
+    for (let yy = Y0; yy < Math.min(im.h, Y0 + 1 / k); yy += st) for (let xx = X0; xx < Math.min(im.w, X0 + 1 / k); xx += st) {
+      const p = yy * im.w + xx, R = d[p * 4], G = d[p * 4 + 1], B = d[p * 4 + 2]; a += R; b += G; c += B; m += mask[p]; t++;
+      const fx = xx - f.x0, fy = yy - f.y0; if (fx >= 0 && fy >= 0 && fx < f.w && fy < f.h) q += f.area[fy * f.w + fx];
+    }
+    a /= t; b /= t; c /= t; const l = 0.299 * a + 0.587 * b + 0.114 * c;
+    Y[i] = l; U[i] = (c - l) * 0.564; V[i] = (a - l) * 0.713; M[i] = m / t / 255; F[i] = q / t;
+  }
+  // 이 사람의 평균 피부색
+  const pick: number[] = []; for (let i = 0; i < n; i++) if (F[i] > 0.9 && Y[i] > f.lum * 0.7) pick.push(i);
+  if (pick.length < 50) return;
+  const med = (a: Float32Array) => { const s = pick.map((i) => a[i]).sort((p, q) => p - q); return s[s.length >> 1]; };
+  const mu = med(U), mv = med(V), my = med(Y), rad = Math.hypot(mu, mv), ang = Math.atan2(mv, mu);
+  const turn = clamp((TONE.angle - ang) * 0.65, -0.35, 0.35), big = Math.min(rad, my * TONE.max + (rad - my * TONE.max) * 0.35), tu = Math.cos(ang + turn) * big, tv = Math.sin(ang + turn) * big;
+  // 피부일 가능성: 얼굴 안쪽은 믿고, 밖(목·귀)은 색이 비슷한 만큼만
+  const S = new Float32Array(n), su = blur(U, w, h, Math.max(1, fw * 0.012)), sv = blur(V, w, h, Math.max(1, fw * 0.012));
+  for (let i = 0; i < n; i++) {
+    const g = Math.exp(-((su[i] - mu) ** 2 + (sv[i] - mv) ** 2 * 0.7) / (2 * 8 * 8)), lit = clamp((Y[i] - my * 0.28) / (my * 0.2), 0, 1);
+    S[i] = M[i] * lit * Math.max(g, F[i] * 0.85);
+  }
+  const W = blur(S, w, h, fw * 0.045), W2 = blur(S, w, h, fw * 0.17), low = (a: Float32Array, B: Float32Array, sg: number) => { const m = new Float32Array(n); for (let i = 0; i < n; i++) m[i] = a[i] * S[i]; const b = blur(m, w, h, sg); for (let i = 0; i < n; i++) b[i] = B[i] > 0.01 ? b[i] / B[i] : a[i]; return b; };
+  const Ul = low(U, W, fw * 0.045), Vl = low(V, W, fw * 0.045), Yl = low(Y, W, fw * 0.045), Yw = low(Y, W2, fw * 0.17), Fs = blur(F, w, h, fw * 0.03), Ss = blur(S, w, h, Math.max(0.8, fw * 0.008));
+  const du = new Float32Array(n), dv = new Float32Array(n), dy = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    // 어두운 곳은 색도 옅어야 자연스럽다
+    const s = Math.sqrt(clamp(Yl[i] / my, 0.35, 1.15));
+    du[i] = (tu * s - mu * s) + (mu * s - Ul[i]) * 0.62; dv[i] = (tv * s - mv * s) + (mv * s - Vl[i]) * 0.62;
+    dy[i] = (Yw[i] - Yl[i]) * 0.3 * Fs[i] + (1 - Fs[i]) * 0.22 * Math.max(0, my * 0.92 - Yl[i]);
+  }
+  const at = (a: Float32Array, x: number, y: number) => { const X = clamp(x * k - 0.5, 0, w - 1.001), Q = clamp(y * k - 0.5, 0, h - 1.001), i = Math.floor(Q) * w + Math.floor(X), u = X % 1, v = Q % 1; return (a[i] * (1 - u) + a[i + 1] * u) * (1 - v) + (a[i + w] * (1 - u) + a[i + w + 1] * u) * v; };
+  // 작은 얼룩: 주변보다 조금 어둡거나 붉은 곳만 덜어 낸다. 차이가 큰 점은 남긴다
+  const bw = f.w, bh = f.h, bn = bw * bh, L = new Float32Array(bn), C = new Float32Array(bn);
+  for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const p = ((y + f.y0) * im.w + x + f.x0) * 4, i = y * bw + x; L[i] = luma(d, p); C[i] = d[p] - d[p + 1]; }
+  const As = new Float32Array(bn); for (let i = 0; i < bn; i++) As[i] = f.area[i];
+  const Ab = blur(As, bw, bh, f.fw * 0.018), wide = (a: Float32Array) => { const m = new Float32Array(bn); for (let i = 0; i < bn; i++) m[i] = a[i] * As[i]; const b = blur(m, bw, bh, f.fw * 0.018); for (let i = 0; i < bn; i++) b[i] = Ab[i] > 0.05 ? b[i] / Ab[i] : a[i]; return b; };
+  const Lw = wide(L), Cw = wide(C), Lf = blur(L, bw, bh, Math.max(0.8, f.fw * 0.0032)), Cf = blur(C, bw, bh, Math.max(0.8, f.fw * 0.0032)), Ae = blur(As, bw, bh, f.fw * 0.007);
+  const ease = (v: number, a: number, b: number) => clamp((b - v) / (b - a), 0, 1);
+  for (let y = 0; y < im.h; y++) for (let x = 0; x < im.w; x++) {
+    const p = (y * im.w + x) * 4; if (mask[p >> 2] < 8) continue;
+    const s = at(Ss, x, y); if (s < 0.01) continue;
+    let l = at(dy, x, y) * s, u = at(du, x, y) * s, v = at(dv, x, y) * s;
+    const X = x - f.x0, Q = y - f.y0;
+    if (X >= 0 && Q >= 0 && X < bw && Q < bh) {
+      const i = Q * bw + X, a = clamp((Ae[i] - 0.75) / 0.25, 0, 1);
+      if (a) { const q = Lw[i] - Lf[i], c = Cf[i] - Cw[i]; if (q > 0) l += q * 0.6 * a * ease(q, 11, 24); if (c > 0) { const e = c * 0.55 * a * ease(c, 14, 30); v -= e * 0.5; u += e * 0.12; } }
+    }
+    const R = d[p], G = d[p + 1], B = d[p + 2];
+    d[p] = R + l + 1.403 * v; d[p + 1] = G + l - 0.344 * u - 0.714 * v; d[p + 2] = B + l + 1.773 * u;
   }
 }
 

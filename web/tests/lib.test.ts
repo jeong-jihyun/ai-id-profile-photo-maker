@@ -51,7 +51,7 @@ test("JPG에 300dpi가 적힌다", () => {
 });
 
 // ── 2단계: 보정과 배경 ──
-import { blur, cleanEdges, findSpots, heal, type FaceMap, type Img, snapSpot } from "../lib/retouch.ts";
+import { blur, cleanEdges, evenSkin, findSpots, heal, type FaceMap, type Img, snapSpot } from "../lib/retouch.ts";
 import { keepMain } from "../lib/ai.ts";
 
 /** 고른 피부 위에 붉은 잡티, 가는 흉터, 검은 점을 하나씩 그린 시험용 얼굴 */
@@ -65,7 +65,7 @@ function fakeSkin(): { im: Img; f: FaceMap } {
     data.set([...c, 255], p);
   }
   const skin = new Uint8Array(w * h).fill(1);
-  return { im: { data, w, h }, f: { x0: 0, y0: 0, w, h, skin, fw: 300, lum: 172, eye: 60 } };
+  return { im: { data, w, h }, f: { x0: 0, y0: 0, w, h, skin, area: skin, fw: 300, lum: 172, eye: 60 } };
 }
 test("잡티·흉터·점을 구분하고 점은 남긴다", () => {
   const { im, f } = fakeSkin(), s = findSpots(im, f), at = (x: number, y: number) => s.find((t) => Math.hypot(t.x - x, t.y - y) < 8);
@@ -127,7 +127,7 @@ test("자를 영역에서 짐작한 얼굴로 다시 계산해도 같은 영역�
   assert.ok(Math.abs(box.x - b.x) < 0.01 && Math.abs(box.y - b.y) < 0.01 && Math.abs(box.h - b.h) < 0.01);
 });
 const skin = (W: number, H: number, at: (x: number, y: number) => number) => { const data = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = at(x, y), p = (y * W + x) * 4; data[p] = v; data[p + 1] = v * 0.8; data[p + 2] = v * 0.65; data[p + 3] = 255; } return { data, w: W, h: H }; };
-const whole = (W: number, H: number, fw: number) => ({ x0: 0, y0: 0, w: W, h: H, skin: new Uint8Array(W * H).fill(1), fw, lum: 165, eye: 0 });
+const whole = (W: number, H: number, fw: number) => ({ x0: 0, y0: 0, w: W, h: H, skin: new Uint8Array(W * H).fill(1), area: new Uint8Array(W * H).fill(1), fw, lum: 165, eye: 0 });
 test("턱선처럼 그늘이 지나는 곳을 눌러도 밝은 얼룩이 생기지 않는다", () => {
   const at = (_: number, y: number) => 200 - 80 / (1 + Math.exp(-(y - 60) / 3)), im = skin(120, 120, at);
   heal(im, [{ kind: "spot", x: 60, y: 66, r: 7, keep: false, mine: true }], 400, whole(120, 120, 400));
@@ -163,4 +163,14 @@ test("기울어진 얼굴은 두 눈이 수평이 되는 만큼만 돌린다", (
   const lm = (d: number) => { const a = Array.from({ length: 468 }, () => ({ x: 0, y: 0 })), t = (d * Math.PI) / 180; a[33] = { x: 100, y: 100 }; a[263] = { x: 100 + 90 * Math.cos(t), y: 100 + 90 * Math.sin(t) }; return a; };
   assert.equal(levelAngle(lm(6)), -6); assert.equal(levelAngle(lm(-4)), 4); assert.equal(levelAngle(lm(0.6)), 0); assert.equal(levelAngle(lm(30)), -12); assert.equal(levelAngle(null), 0);
   const v = spread({ x: 0, y: 0, w: 100, h: 100 }, { x: 40, y: 40, w: 20, h: 20 }, 10); assert.ok(v.x < 0 && v.w > 100 && Math.abs(v.x + v.w / 2 - 50) < 1e-6);
+});
+test("피부톤 맞추기는 색 얼룩을 고르고, 밝기와 점은 지킨다(밝은 피부·어두운 피부)", () => {
+  for (const base of [[214, 172, 148], [122, 84, 62]]) {
+    const W = 300, H = 300, data = new Uint8ClampedArray(W * H * 4), at = (x: number, y: number) => (y * W + x) * 4;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const t = Math.hypot(x - 90, y - 150) < 34 ? 1 : 0, m = Math.hypot(x - 200, y - 150) < 3 ? 0.35 : 1; data.set([(base[0] + t * 14) * m, (base[1] - t * 7) * m, (base[2] - t * 8) * m, 255], at(x, y)); }
+    const luma = (p: number) => 0.299 * data[p] + 0.587 * data[p + 1] + 0.114 * data[p + 2], red = (x: number, y: number) => data[at(x, y)] - data[at(x, y) + 1];
+    const gap = red(90, 150) - red(240, 60), l0 = luma(at(240, 60));
+    evenSkin({ data, w: W, h: H }, new Uint8ClampedArray(W * H).fill(255), { ...whole(W, H, 300), lum: l0 });
+    assert.ok(red(90, 150) - red(240, 60) < gap * 0.65, "얼룩이 남음"); assert.ok(Math.abs(luma(at(240, 60)) - l0) < 3, "피부 밝기가 바뀜"); assert.ok(luma(at(200, 150)) < l0 * 0.55, "점이 사라짐");
+  }
 });
