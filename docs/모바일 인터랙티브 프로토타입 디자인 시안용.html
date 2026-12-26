@@ -1,17 +1,150 @@
-<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>portrait.studio 모바일 컨셉</title><style>
-:root{--bg:#f6f8fc;--ink:#172b4d;--muted:#64748b;--blue:#2864dc;--line:#e2e8f0}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px Inter,-apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif}.app{max-width:440px;min-height:100dvh;margin:auto;padding-bottom:88px}.top{padding:20px;display:flex;justify-content:space-between;font-size:18px;font-weight:850}.top span{color:var(--blue)}.screen{display:none;padding:12px 18px}.screen.active{display:block}.eyebrow{font-size:11px;letter-spacing:1px;color:var(--blue);font-weight:800}.h1{font-size:26px;line-height:1.3;font-weight:850;margin:10px 0}.sub{color:var(--muted);line-height:1.6}.hero,.card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:16px;margin:14px 0}.hero{background:linear-gradient(135deg,#eaf1ff,#fff);padding:20px}.art{height:145px;border-radius:17px;background:#dce7f8;display:grid;place-items:center;margin-bottom:16px}.person{width:90px;height:130px;border-radius:45px 45px 18px 18px;background:#fff;position:relative}.head{position:absolute;top:18px;left:22px;width:46px;height:55px;border-radius:50%;background:#e9c6aa}.hair{position:absolute;top:9px;left:18px;width:54px;height:34px;border-radius:30px;background:#34435c}.body{position:absolute;bottom:0;left:8px;width:74px;height:48px;border-radius:40px 40px 12px 12px;background:#6f8dbb}.btn{width:100%;border:0;border-radius:13px;padding:15px;background:var(--blue);color:#fff;font-weight:800;margin-top:12px}.btn.alt{background:#fff;color:var(--ink);border:1px solid var(--line)}.notice{padding:13px;border-radius:14px;background:#fff7e6;color:#805512;line-height:1.55;margin:14px 0;font-size:12px}.tabs{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:min(440px,100%);display:flex;justify-content:space-around;background:#fffffff2;border-top:1px solid var(--line);padding:10px 4px calc(10px + env(safe-area-inset-bottom))}.tab{border:0;background:none;color:#8793a7;font-size:10px;display:grid;gap:4px;justify-items:center}.tab b{font-size:19px}.tab.active{color:var(--blue);font-weight:800}.field{margin:12px 0}.field label{display:block;font-weight:750;margin-bottom:7px}.field input,.field select{width:100%;padding:12px;border:1px solid var(--line);border-radius:11px;font:inherit}.row{display:flex;gap:9px}.row>*{flex:1}.upload{padding:25px;text-align:center;border:1.5px dashed #b8c9e8;border-radius:17px;background:white}.hide{display:none!important}.preset,.swatch{border:1px solid var(--line);border-radius:13px;background:white;padding:13px;cursor:pointer}.preset.selected,.swatch.selected{border:2px solid var(--blue);background:#f6f9ff}.swatch{flex:1;text-align:center}.dot{width:27px;height:27px;border-radius:50%;margin:0 auto 5px;border:1px solid #ddd}.preview{height:250px;background:#edf1f7;border-radius:18px;display:grid;place-items:center}.photo{width:130px;height:174px;background:white;display:grid;place-items:center;box-shadow:0 8px 20px #22334a22}.toast{display:none;position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#172b4d;color:white;padding:11px 15px;border-radius:12px}
-</style></head><body><div class="app"><header class="top">portrait<span>.</span>studio <small>●</small></header>
-<section class="screen active" id="home"><div class="eyebrow">YOUR PHOTO WORKSPACE</div><div class="h1">나에게 맞는 프로필,<br>깔끔하게 완성해요.</div><p class="sub">사진을 고르고 규격과 배경을 설정해 프로필 이미지를 정리해 보세요.</p><div class="hero"><div class="art"><div class="person"><i class="hair"></i><i class="head"></i><i class="body"></i></div></div><h3>새 사진 작업 시작</h3><p class="sub">원본 사진은 그대로 두고 필요한 크기와 배경으로 정리합니다.</p><button class="btn" onclick="go('photo')">사진 선택하기 →</button></div><div class="notice">안내: AI 얼굴 생성·보정 서비스가 아닙니다. 얼굴 형태나 피부를 변경하지 않으며, 공식 신분증·여권 제출 적합성을 보장하지 않습니다.</div><div class="card"><b>1. 사진 선택　2. 규격과 배경 설정　3. 결과 확인</b><p class="sub">간단한 3단계로 사진을 정리합니다.</p></div></section>
-<section class="screen" id="photo"><div class="eyebrow">STEP 01 · PHOTO</div><div class="h1">사진을 선택해요</div><p class="sub">얼굴과 어깨가 보이고 배경이 단순한 사진을 권장합니다.</p><div class="upload"><p>＋</p><b id="fname">사진을 추가해 주세요</b><p class="sub">JPG · PNG · WEBP</p><label><input id="file" type="file" accept="image/jpeg,image/png,image/webp"> 앨범에서 선택</label></div><img id="img" class="hide" style="width:100%;max-height:220px;object-fit:contain;margin-top:12px"><div class="card"><b>얼굴 영역 · 직접 입력</b><p class="sub">자동 얼굴 인식은 없습니다. 좌표를 생략하면 중앙 위쪽으로 추정합니다.</p><div class="row"><div class="field"><label>X 위치</label><input id="x" type="number" placeholder="300"></div><div class="field"><label>Y 위치</label><input id="y" type="number" placeholder="250"></div></div><div class="row"><div class="field"><label>가로</label><input id="w" type="number" placeholder="300"></div><div class="field"><label>세로</label><input id="h" type="number" placeholder="400"></div></div></div><button class="btn" onclick="go('edit')">다음 · 규격 설정 →</button></section>
-<section class="screen" id="edit"><div class="eyebrow">STEP 02 · CUSTOMIZE</div><div class="h1">원하는 스타일을<br>선택해요</div><h3>사진 규격</h3><div class="row"><button class="preset selected" data-p="linkedin" onclick="pick(this)">SNS 정사각형<br><small>800×800</small></button><button class="preset" data-p="resume_3x4" onclick="pick(this)">이력서 3×4<br><small>354×472</small></button></div><button class="preset" data-p="id_35x45" onclick="pick(this)" style="width:100%;margin-top:9px">3.5×4.5cm · 연습용<br><small>413×531 · 공식 제출용 아님</small></button><h3>배경 색상</h3><div class="row"><button class="swatch selected" data-c="white" onclick="col(this)"><i class="dot" style="background:white"></i>화이트</button><button class="swatch" data-c="gray" onclick="col(this)"><i class="dot" style="background:#ebebeb"></i>회색</button><button class="swatch" data-c="blue" onclick="col(this)"><i class="dot" style="background:#cde1f5"></i>하늘색</button></div><div class="card"><label><input type="checkbox" id="keep"> 원본 배경 유지</label><p class="sub">복잡한 배경은 무리하게 제거하지 않고 그대로 둡니다.</p></div><div class="field"><label>밝기 <span id="bv">100%</span></label><input id="bright" type="range" min="85" max="120" value="100" oninput="bv.textContent=this.value+'%'"></div><button class="btn" onclick="result()">결과 미리보기 →</button></section>
-<section class="screen" id="preview"><div class="eyebrow">STEP 03 · PREVIEW</div><div class="h1">결과를 확인해요</div><p class="sub">아래는 컨셉 시안용 예시 결과입니다. 실제 사진 변환은 Python 엔진/API 연동이 필요합니다.</p><div class="preview"><div class="photo" id="photoout"><div class="person"><i class="hair"></i><i class="head"></i><i class="body"></i></div></div></div><div class="card"><b id="pname">SNS 정사각형</b><p id="psize" class="sub">800×800px</p><div class="notice">서버 처리 결과나 실제 사진 파일을 생성한 상태가 아닙니다.</div></div><div class="row"><button class="btn alt" onclick="go('edit')">설정 수정</button><button class="btn" onclick="toast('실제 저장은 이미지 처리 API 연동 후 제공됩니다.')">저장 준비</button></div></section>
-<section class="screen" id="history"><div class="eyebrow">WORKSPACE</div><div class="h1">내 작업</div><div class="card"><h3>아직 작업 내역이 없어요</h3><p class="sub">이 시안은 서버 작업 이력을 저장하지 않습니다.</p><button class="btn" onclick="go('photo')">새 작업 시작</button></div><div class="notice">실제 서비스 구현 전 원본·결과 사진의 저장 위치, 보유 기간, 삭제 방법을 확정해야 합니다.</div><div class="card"><b>공식 증명사진으로 사용할 수 있나요?</b><p class="sub">공식 신분증·여권 제출용이 아닙니다. 해당 기관 규정에 따라 별도 촬영해야 합니다.</p></div></section>
-<nav class="tabs"><button class="tab active" data-t="home" onclick="go('home')"><b>⌂</b>홈</button><button class="tab" data-t="photo" onclick="go('photo')"><b>＋</b>사진</button><button class="tab" data-t="edit" onclick="go('edit')"><b>◫</b>편집</button><button class="tab" data-t="preview" onclick="go('preview')"><b>▣</b>미리보기</button><button class="tab" data-t="history" onclick="go('history')"><b>☰</b>내 작업</button></nav><div class="toast" id="toast"></div></div>
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#f7f8fa">
+<title>Portrait Studio — 모바일 프로토타입</title>
+<style>
+:root{--bg:#f7f8fa;--paper:#fff;--ink:#202638;--muted:#7a8497;--line:#e8ebf1;--blue:#4269d6;--blue2:#edf2ff;--grapefruit:#f2b4a4;--shadow:0 12px 32px rgba(31,46,78,.07);--radius:22px}
+*{box-sizing:border-box}body{margin:0;background:#e9edf3;color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Noto Sans KR",sans-serif}
+button,input{font:inherit}button{cursor:pointer}.shell{width:min(100%,480px);min-height:100dvh;margin:auto;background:var(--bg);position:relative;padding-bottom:34px;box-shadow:0 0 50px #17243b12}
+header{height:68px;padding:0 22px;display:flex;align-items:center;justify-content:space-between}
+.brand{font-weight:850;letter-spacing:-.7px;font-size:19px}.brand i{font-style:normal;color:var(--blue)}.privacy{font-size:11px;color:#56647b;background:#fff;border:1px solid var(--line);border-radius:30px;padding:8px 11px;display:flex;align-items:center;gap:6px}
+main{padding:8px 20px 28px}.stepper{display:flex;gap:6px;margin:4px 0 24px}.step{height:4px;border-radius:10px;background:#e4e8ef;flex:1}.step.on{background:var(--blue)}
+.eyebrow{font-size:10px;font-weight:800;letter-spacing:1.5px;color:var(--blue)}h1{font-size:29px;letter-spacing:-1.2px;line-height:1.25;margin:9px 0 9px;font-weight:850}h2{font-size:18px;letter-spacing:-.4px;margin:0 0 12px}.desc{font-size:13px;line-height:1.65;color:var(--muted);margin:0 0 20px}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:var(--radius);padding:17px;margin:14px 0;box-shadow:var(--shadow)}
+.hero{padding:22px;background:linear-gradient(145deg,#edf2ff 0%,#fff 75%);overflow:hidden}
+.hero-art{height:178px;border-radius:17px;background:linear-gradient(140deg,#e2eaff,#f8e8e3);display:flex;align-items:center;justify-content:center;position:relative;margin-bottom:18px}
+.photo-card{width:112px;height:142px;background:#fff;border-radius:13px;box-shadow:0 12px 25px #23385c22;display:flex;align-items:end;justify-content:center;overflow:hidden;position:relative}
+.avatar{width:74px;height:112px;position:relative}.avatar .hair{position:absolute;top:4px;left:17px;width:42px;height:37px;background:#39455b;border-radius:24px 24px 12px 12px;z-index:2}.avatar .face{position:absolute;top:16px;left:22px;width:32px;height:42px;border-radius:45%;background:#eac5ac;z-index:1}.avatar .shirt{position:absolute;bottom:-7px;left:3px;width:68px;height:52px;background:#718ab6;border-radius:28px 28px 0 0}
+.spark{position:absolute;background:white;border-radius:50%;box-shadow:0 6px 20px #243c6922}.spark.a{width:35px;height:35px;left:27px;top:27px}.spark.b{width:23px;height:23px;right:33px;bottom:27px;background:#f7c5b7}
+.btn{width:100%;border:0;border-radius:15px;background:var(--blue);color:#fff;font-weight:800;padding:16px 18px;min-height:52px;box-shadow:0 7px 16px #4269d633}.btn:active{transform:translateY(1px)}.btn.secondary{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}.btn.soft{background:var(--blue2);color:var(--blue);box-shadow:none}.btn-row{display:flex;gap:9px;margin-top:14px}.btn-row .btn{flex:1}
+.note{font-size:11px;line-height:1.6;color:#69758a;background:#fff;border:1px solid var(--line);padding:12px 13px;border-radius:13px;margin-top:14px}.note strong{color:#414d63}
+.upload{border:1.5px dashed #b8c8ed;background:#fff;border-radius:18px;padding:24px 16px;text-align:center}.upload .plus{width:44px;height:44px;margin:0 auto 10px;border-radius:14px;background:var(--blue2);color:var(--blue);display:grid;place-items:center;font-size:26px}.upload b{font-size:14px}.upload p{margin:6px 0 0;color:var(--muted);font-size:11px}.upload input{display:none}
+.preview-source{width:100%;max-height:300px;object-fit:contain;background:#f0f2f6;border-radius:15px;display:block;margin-top:12px}
+.meta{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:11px;margin-top:9px}
+.field{margin:17px 0}.field label{font-size:12px;font-weight:750;display:flex;justify-content:space-between;margin-bottom:8px}.field input[type=number]{width:100%;border:1px solid var(--line);border-radius:11px;padding:12px;background:#fbfcfe;color:var(--ink);outline:none}.field input:focus{border-color:var(--blue)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:9px}.coords{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choice{background:#fff;border:1px solid var(--line);border-radius:14px;padding:13px 10px;text-align:left;color:var(--ink);min-height:72px}.choice small{display:block;color:var(--muted);font-size:10px;margin-top:6px}.choice.selected{border:1.5px solid var(--blue);background:#f7f9ff;box-shadow:0 0 0 2px #4269d610}.choice .check{float:right;color:var(--blue);font-weight:900}
+.swatches{display:flex;gap:9px}.swatch{flex:1;border:1px solid var(--line);background:#fff;border-radius:13px;padding:10px 5px 9px;font-size:11px;color:#515c70}.swatch.selected{border:1.5px solid var(--blue);background:#f7f9ff}.dot{display:block;width:29px;height:29px;border-radius:50%;border:1px solid #dce0e7;margin:0 auto 7px}
+.range{width:100%;accent-color:var(--blue)}.toggle-line{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:750}.toggle{appearance:none;width:43px;height:25px;border-radius:30px;background:#d7dce5;position:relative;transition:.2s}.toggle:before{content:"";position:absolute;width:19px;height:19px;left:3px;top:3px;background:white;border-radius:50%;transition:.2s;box-shadow:0 1px 4px #0002}.toggle:checked{background:var(--blue)}.toggle:checked:before{transform:translateX(18px)}
+.screen{display:none}.screen.active{display:block;animation:fade .22s ease}@keyframes fade{from{opacity:.3;transform:translateY(5px)}to{opacity:1;transform:none}}
+.result-wrap{background:#eef1f6;border-radius:18px;padding:18px;min-height:250px;display:grid;place-items:center}.result-wrap canvas{max-width:100%;max-height:370px;object-fit:contain;box-shadow:0 10px 26px #26364b20;border-radius:3px;background:white}
+.result-meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted);margin-top:12px}.pill{background:#eef2fb;color:#536b9f;padding:6px 9px;border-radius:30px;font-size:10px;font-weight:750}
+.faq{border-top:1px solid var(--line);padding:13px 0;font-size:12px}.faq p{color:var(--muted);line-height:1.6;margin:7px 0 0}
+footer{padding:0 20px;color:#9aa3b2;text-align:center;font-size:10px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,20px);background:#202638;color:white;border-radius:13px;padding:12px 16px;font-size:12px;opacity:0;pointer-events:none;transition:.2s;z-index:10;max-width:90%;text-align:center}.toast.show{opacity:1;transform:translate(-50%,0)}
+.hidden{display:none!important}.section-title{display:flex;justify-content:space-between;align-items:center;margin-bottom:11px}.section-title span{font-size:10px;color:var(--muted)}
+@media(min-width:600px){body{padding:24px 0}.shell{border-radius:30px;overflow:hidden;min-height:850px}}
+</style>
+</head>
+<body>
+<div class="shell">
+<header><div class="brand">portrait<i>.</i>studio</div><div class="privacy">● 기기 내에서 처리</div></header>
+<main>
+<div class="stepper"><i class="step on" id="bar1"></i><i class="step" id="bar2"></i><i class="step" id="bar3"></i></div>
+
+<section class="screen active" id="s-home">
+<div class="eyebrow">YOUR PORTRAIT, REFINED</div>
+<h1>좋은 인상을 만드는<br>가장 간결한 방법.</h1>
+<p class="desc">사진을 선택하고 필요한 규격과 배경을 설정해 보세요. 원본의 자연스러움은 그대로 유지합니다.</p>
+<div class="panel hero">
+<div class="hero-art"><span class="spark a"></span><span class="spark b"></span><div class="photo-card"><div class="avatar"><i class="hair"></i><i class="face"></i><i class="shirt"></i></div></div></div>
+<h2>나만의 프로필 사진 만들기</h2>
+<p class="desc">복잡한 편집 없이 크기, 배경, 밝기를 정돈해요.</p>
+<button class="btn" onclick="go('s-upload',1)">사진 선택하기 <span>→</span></button>
+</div>
+<div class="panel"><div class="section-title"><h2>간단한 3단계</h2><span>01 — 03</span></div>
+<div style="display:flex;gap:12px;align-items:center;margin:13px 0"><b class="pill">01</b><div><b style="font-size:12px">사진 선택</b><div class="desc" style="margin:3px 0 0;font-size:11px">원본 사진을 불러옵니다.</div></div></div>
+<div style="display:flex;gap:12px;align-items:center;margin:13px 0"><b class="pill">02</b><div><b style="font-size:12px">규격과 배경 설정</b><div class="desc" style="margin:3px 0 0;font-size:11px">용도에 맞게 사진을 정리합니다.</div></div></div>
+<div style="display:flex;gap:12px;align-items:center;margin:13px 0"><b class="pill">03</b><div><b style="font-size:12px">확인하고 저장</b><div class="desc" style="margin:3px 0 0;font-size:11px">결과를 확인하고 PNG로 저장합니다.</div></div></div>
+</div>
+<div class="note"><strong>안내</strong> · 이 프로토타입은 AI 얼굴 생성·자동 인식·피부 보정 기능이 아닙니다. 공식 신분증·여권 사진의 제출 적합성을 보장하지 않습니다.</div>
+</section>
+
+<section class="screen" id="s-upload">
+<div class="eyebrow">STEP 01 / PHOTO</div><h1>사진을 선택해요.</h1><p class="desc">얼굴과 어깨가 잘 보이고 배경이 단순한 사진을 권장합니다.</p>
+<label class="upload" for="file"><div class="plus">＋</div><b id="fileLabel">사진을 추가해 주세요</b><p>JPG · PNG · WEBP / 브라우저에서 로컬 처리</p><div style="margin-top:13px;color:var(--blue);font-size:12px;font-weight:800">앨범에서 사진 선택</div><input id="file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+<img id="sourceImg" class="preview-source hidden" alt="선택한 원본 사진">
+<div class="meta"><span id="fileMeta">선택된 사진 없음</span><span id="dimensionMeta"></span></div>
+<div class="note">사진은 이 HTML 프로토타입 안에서 처리되며 서버로 전송하지 않습니다. 자동 얼굴 인식은 제공하지 않습니다.</div>
+<div class="btn-row"><button class="btn secondary" onclick="go('s-home',0)">이전</button><button class="btn" id="toCrop" onclick="goCrop()" disabled>얼굴 영역 설정 →</button></div>
+</section>
+
+<section class="screen" id="s-crop">
+<div class="eyebrow">STEP 01 / CROP AREA</div><h1>얼굴 영역을<br>확인해 주세요.</h1><p class="desc">아래 좌표는 원본 사진 기준 픽셀입니다. 얼굴과 머리, 어깨가 적절히 포함되도록 조정하세요.</p>
+<div class="panel"><img id="cropImg" class="preview-source" alt="크롭 기준 원본"><div class="meta"><span>원본 사진</span><span id="cropDimensions"></span></div></div>
+<div class="panel"><div class="section-title"><h2>얼굴 영역 좌표</h2><span>픽셀 단위</span></div>
+<div class="coords">
+<div class="field"><label for="fx">X 위치</label><input id="fx" type="number" min="0" value="0"></div>
+<div class="field"><label for="fy">Y 위치</label><input id="fy" type="number" min="0" value="0"></div>
+<div class="field"><label for="fw">너비</label><input id="fw" type="number" min="1" value="1"></div>
+<div class="field"><label for="fh">높이</label><input id="fh" type="number" min="1" value="1"></div>
+</div><button class="btn soft" onclick="setSuggested()">중앙 상단 영역으로 다시 설정</button>
+</div>
+<div class="note">기본값은 편집을 시작하기 위한 임시 영역입니다. 실제 얼굴 위치와 다를 수 있으므로 직접 확인해 주세요.</div>
+<div class="btn-row"><button class="btn secondary" onclick="go('s-upload',1)">이전</button><button class="btn" onclick="go('s-edit',2)">규격 설정 →</button></div>
+</section>
+
+<section class="screen" id="s-edit">
+<div class="eyebrow">STEP 02 / CUSTOMIZE</div><h1>원하는 느낌으로<br>정돈해요.</h1><p class="desc">용도에 맞는 사진 규격과 배경, 밝기를 선택하세요.</p>
+<div class="panel"><div class="section-title"><h2>사진 규격</h2><span>출력 크기</span></div>
+<div class="grid2">
+<button class="choice selected" data-preset="linkedin" onclick="choosePreset(this)">SNS 정사각형 <span class="check">✓</span><small>800 × 800 px</small></button>
+<button class="choice" data-preset="resume_3x4" onclick="choosePreset(this)">이력서 3 × 4 <span class="check"></span><small>354 × 472 px</small></button>
+<button class="choice" data-preset="id_35x45" style="grid-column:1/-1" onclick="choosePreset(this)">3.5 × 4.5 cm · 연습용 <span class="check"></span><small>413 × 531 px · 공식 제출 규격 검증 아님</small></button>
+</div></div>
+<div class="panel"><div class="section-title"><h2>배경 색상</h2><span>배경 교체</span></div>
+<div class="swatches">
+<button class="swatch selected" data-color="white" onclick="chooseColor(this)"><i class="dot" style="background:#fff"></i>화이트</button>
+<button class="swatch" data-color="gray" onclick="chooseColor(this)"><i class="dot" style="background:#e9ebef"></i>라이트 그레이</button>
+<button class="swatch" data-color="blue" onclick="chooseColor(this)"><i class="dot" style="background:#dce8f8"></i>소프트 블루</button>
+</div>
+<div class="field"><label class="toggle-line" for="keepBg">원본 배경 유지 <input class="toggle" id="keepBg" type="checkbox"></label></div>
+<div class="field"><label for="threshold">배경 분리 민감도 <span id="thresholdValue">40</span></label><input class="range" id="threshold" type="range" min="15" max="100" value="40" oninput="thresholdValue.textContent=this.value"></div>
+<p class="desc" style="font-size:10px;margin:0">가장자리 색상과 비슷한 배경 픽셀을 분리하는 단순 방식입니다. 복잡한 배경에서는 정확하지 않을 수 있습니다.</p>
+</div>
+<div class="panel"><div class="section-title"><h2>밝기 조정</h2><span id="brightValue">100%</span></div><input class="range" id="brightness" type="range" min="85" max="120" value="100" oninput="brightValue.textContent=this.value+'%'"><div class="meta"><span>차분하게</span><span>밝게</span></div></div>
+<div class="btn-row"><button class="btn secondary" onclick="go('s-crop',1)">이전</button><button class="btn" onclick="processPhoto()">결과 미리보기 →</button></div>
+</section>
+
+<section class="screen" id="s-result">
+<div class="eyebrow">STEP 03 / YOUR RESULT</div><h1>결과를 확인해요.</h1><p class="desc">설정한 내용을 적용한 이미지입니다. 저장하기 전에 크롭과 배경을 확인하세요.</p>
+<div class="result-wrap"><canvas id="resultCanvas"></canvas></div>
+<div class="result-meta"><span id="resultName">SNS 정사각형</span><span class="pill" id="resultSize">800 × 800 px</span></div>
+<div class="panel"><h2>적용한 설정</h2><div class="meta"><span>배경</span><b id="summaryBg">화이트</b></div><div class="meta"><span>밝기</span><b id="summaryBright">100%</b></div><div class="meta"><span>처리 방식</span><b>브라우저 로컬</b></div></div>
+<div class="note" id="processNote">결과를 확인해 주세요.</div>
+<div class="btn-row"><button class="btn secondary" onclick="go('s-edit',2)">설정 수정</button><button class="btn" onclick="downloadResult()">PNG 저장 ↓</button></div>
+<button class="btn soft" style="margin-top:10px" onclick="resetAll()">새 사진 작업</button>
+</section>
+
+<section class="screen" id="s-help">
+<div class="eyebrow">GUIDE / PRIVACY</div><h1>안심하고 편집하세요.</h1><p class="desc">현재 프로토타입의 기능과 한계를 안내합니다.</p>
+<div class="panel"><h2>어떤 기능을 제공하나요?</h2><div class="faq"><b>사진 크롭과 규격 변경</b><p>사용자가 입력한 얼굴 영역을 기준으로 사진을 자르고 정해진 픽셀 크기로 변환합니다.</p></div><div class="faq"><b>배경색과 밝기 조정</b><p>테두리 색상과 연결된 유사색을 배경으로 판단하는 간단한 방식입니다. 전문 인물 분리 기능은 아닙니다.</p></div><div class="faq"><b>AI 사진 생성 기능인가요?</b><p>아닙니다. 얼굴 생성, 자동 인식, 피부 보정, 얼굴 형태 변경 기능은 없습니다.</p></div></div>
+<div class="panel"><h2>개인정보 안내</h2><p class="desc" style="margin:0">이 HTML 데모는 브라우저에서 사진을 처리하고 서버로 업로드하지 않습니다. 향후 온라인 서비스로 전환하면 전송 여부, 보유 기간, 삭제 방법을 별도로 고지해야 합니다.</p></div>
+<div class="note">3.5×4.5cm 프리셋은 연습용 픽셀 크기입니다. 여권·주민등록증·비자 등 공식 제출 적합성을 보장하지 않습니다.</div>
+<button class="btn" style="margin-top:18px" onclick="go('s-home',0)">처음으로</button>
+</section>
+</main>
+<footer>PORTRAIT.STUDIO · CONCEPT PROTOTYPE</footer>
+</div>
+<div class="toast" id="toast"></div>
 <script>
-let preset='linkedin',color='white';function go(id){document.querySelectorAll('.screen').forEach(s=>s.classList.toggle('active',s.id===id));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.t===id));scrollTo(0,0)}
-function pick(el){document.querySelectorAll('.preset').forEach(x=>x.classList.remove('selected'));el.classList.add('selected');preset=el.dataset.p}
-function col(el){document.querySelectorAll('.swatch').forEach(x=>x.classList.remove('selected'));el.classList.add('selected');color=el.dataset.c}
-file.onchange=e=>{let f=e.target.files[0];if(!f)return;fname.textContent=f.name;img.src=URL.createObjectURL(f);img.classList.remove('hide')}
-function result(){let m={linkedin:['SNS 정사각형','800×800px'],resume_3x4:['이력서 3×4','354×472px'],id_35x45:['3.5×4.5cm · 연습용','413×531px']};pname.textContent=m[preset][0];psize.textContent=m[preset][1]+' · 배경 '+color+' · 밝기 '+bright.value+'%';photoout.style.background={white:'#fff',gray:'#ebebeb',blue:'#cde1f5'}[color];go('preview')}
-function toast(s){toastEl=document.getElementById('toast');toastEl.textContent=s;toastEl.style.display='block';setTimeout(()=>toastEl.style.display='none',2200)}
-</script></body></html>
+const $=id=>document.getElementById(id);
+let image=null,fileName="",preset="linkedin",bgColor="white",lastOutput=null;
+const presets={linkedin:{name:"SNS 정사각형",w:800,h:800,head:.45},resume_3x4:{name:"이력서 3×4",w:354,h:472,head:.55},id_35x45:{name:"3.5×4.5cm · 연습용",w:413,h:531,head:.60}};
+const colors={white:{name:"화이트",hex:"#ffffff",rgb:[255,255,255]},gray:{name:"라이트 그레이",hex:"#e9ebef",rgb:[233,235,239]},blue:{name:"소프트 블루",hex:"#dce8f8",rgb:[220,232,248]}};
+function toast(msg){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(window.toastTimer);window.toastTimer=setTimeout(()=>t.classList.remove("show"),2400)}
+function go(id,step){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("active",s.id===id));["bar1","bar2","bar3"].forEach((b,i)=>$(b).classList.toggle("on",i<=step));window.scrollTo({top:0,behavior:"smooth"})}
+$("file").addEventListener("change",e=>{const f=e.target.files?.[0];if(!f)return;if(!/^image\/(jpeg|png|webp)$/.test(f.type)){toast("JPG, PNG, WEBP 파일을 선택해 주세요.");return}const url=URL.createObjectURL(f),im=new Image();im.onload=()=>{image=im;fileName=f.name;$("sourceImg").src=url;$("sourceImg").classList.remove("hidden");$("fileLabel").textContent=f.name;$("fileMeta").textContent=(f.size/1024/1024).toFixed(2)+" MB";$("dimensionMeta").textContent=im.naturalWidth+" × "+im.naturalHeight+" px";$("toCrop").disabled=false;setSuggested();$("cropImg").src=url;$("cropDimensions").textContent=im.naturalWidth+" × "+im.naturalHeight+" px";go("s-upload",1)};im.onerror=()=>toast("이미지를 읽지 못했습니다. 다른 파일을 선택해 주세요.");im.src=url});
+function setSuggested(){if(!image)return;const w=image.naturalWidth,h=image.naturalHeight;$("fx").value=Math.round(w*.3);$("fy").value=Math.round(h*.12);$("fw").value=Math.round(w*.4);$("fh").value=Math.round(h*.4)}
+function goCrop(){if(!image){toast("먼저 사진을 선택해 주세요.");return}go("s-crop",1)}
+function choosePreset(el){document.querySelectorAll("[data-preset]").forEach(x=>{x.classList.remove("selected");x.querySelector(".check").textContent=""});el.classList.add("selected");el.querySelector(".check").textContent="✓";preset=el.dataset.preset}
+function chooseColor(el){document.querySelectorAll("[data-color]").forEach(x=>x.classList.remove("selected"));el.classList.add("selected");bgColor=el.dataset.color}
+function getCrop(){const W=image.naturalWidth,H=image.naturalHeight;let x=Number($("fx").value),y=Number($("fy").value),w=Number($("fw").value),h=Number($("fh").value);if(![x,y,w,h].every(Number.isFinite)||w<=0||h<=0||x<0||y<0||x+w>W||y+h>H)throw Error("얼굴 영역 좌표가 원본 이미지 범위를 벗어났습니다.");return{x,y,w,h}}
+function edgeBackground(data,w,h,threshold){const total=w*h,seen=new Uint8Array(total),queue=new Int32Array(total),sum=[0,0,0];let n=0;const sample=[];for(let x=0;x<w;x++){sample.push((x)*4,((h-1)*w+x)*4)}for(let y=0;y<h;y++){sample.push((y*w)*4,(y*w+w-1)*4)}for(let k=0;k<sample.length;k+=4){sum[0]+=data[sample[k]];sum[1]+=data[sample[k+1]];sum[2]+=data[sample[k+2]];n++}const med=sum.map(v=>v/n);let head=0,tail=0;function push(i){if(i<0||i>=total||seen[i])return;const p=i*4,d=Math.abs(data[p]-med[0])+Math.abs(data[p+1]-med[1])+Math.abs(data[p+2]-med[2]);if(d<=threshold){seen[i]=1;queue[tail++]=i}}for(let x=0;x<w;x++){push(x);push((h-1)*w+x)}for(let y=0;y<h;y++){push(y*w);push(y*w+w-1)}while(head<tail){const i=queue[head++],x=i%w,y=(i/w)|0;if(x>0)push(i-1);if(x<w-1)push(i+1);if(y>0)push(i-w);if(y<h-1)push(i+w)}let replaced=0;const c=colors[bgColor].rgb;for(let i=0;i<total;i++)if(seen[i]){const p=i*4;data[p]=c[0];data[p+1]=c[1];data[p+2]=c[2];replaced++}return{ratio:replaced/total,median:med}}
+function processPhoto(){if(!image){toast("먼저 사진을 선택해 주세요.");return}try{const crop=getCrop(),p=presets[preset],aspect=p.w/p.h,cropH=crop.h/p.head,cropW=cropH*aspect,cx=crop.x+crop.w/2,cy=crop.y+crop.h/2+cropH*.08,left=cx-cropW/2,top=cy-cropH/2;const c=document.createElement("canvas");c.width=p.w;c.height=p.h;const ctx=c.getContext("2d",{willReadFrequently:true});ctx.fillStyle=colors[bgColor].hex;ctx.fillRect(0,0,p.w,p.h);ctx.drawImage(image,left,top,cropW,cropH,0,0,p.w,p.h);let note="브라우저에서 이미지 처리를 완료했습니다.";if(!$("keepBg").checked){const id=ctx.getImageData(0,0,p.w,p.h),threshold=Number($("threshold").value),info=edgeBackground(id.data,p.w,p.h,threshold);ctx.putImageData(id,0,0);if(info.ratio<.03||info.ratio>.92)note="배경 영역을 안정적으로 구분하지 못했을 수 있습니다. 원본 사진과 결과를 비교해 주세요. 배경 분리 알고리즘은 단순 색상 기반입니다.";else note="테두리와 연결된 유사 색상 영역을 배경으로 교체했습니다. 머리카락이나 그림자 주변에 흔적이 남을 수 있습니다."}const brightness=Number($("brightness").value)/100;if(brightness!==1){const id=ctx.getImageData(0,0,p.w,p.h);for(let i=0;i<id.data.length;i+=4){id.data[i]=Math.min(255,id.data[i]*brightness);id.data[i+1]=Math.min(255,id.data[i+1]*brightness);id.data[i+2]=Math.min(255,id.data[i+2]*brightness)}ctx.putImageData(id,0,0)}const out=$("resultCanvas");out.width=p.w;out.height=p.h;out.getContext("2d").drawImage(c,0,0);lastOutput=out;$("resultName").textContent=p.name;$("resultSize").textContent=p.w+" × "+p.h+" px";$("summaryBg").textContent=$("keepBg").checked?"원본 유지":colors[bgColor].name;$("summaryBright").textContent=$("brightness").value+"%";$("processNote").textContent=note+" 공식 신분증·여권 제출 적합성은 검증하지 않습니다.";go("s-result",2)}catch(e){toast(e.message)}}
+function downloadResult(){if(!lastOutput){toast("먼저 결과 미리보기를 만들어 주세요.");return}lastOutput.toBlob(blob=>{if(!blob){toast("이미지 저장에 실패했습니다.");return}const a=document.createElement("a"),url=URL.createObjectURL(blob);a.href=url;a.download="portrait-studio-"+preset+".png";document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);toast("PNG 저장을 시작했습니다.")},"image/png")}
+function resetAll(){image=null;fileName="";lastOutput=null;$("file").value="";$("sourceImg").classList.add("hidden");$("fileLabel").textContent="사진을 추가해 주세요";$("fileMeta").textContent="선택된 사진 없음";$("dimensionMeta").textContent="";$("toCrop").disabled=true;go("s-home",0)}
+</script>
+</body></html>
