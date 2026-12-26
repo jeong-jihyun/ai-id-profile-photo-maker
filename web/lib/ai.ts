@@ -100,8 +100,16 @@ function mesh() {
   })().catch((e) => { meshP = null; throw e; }));
 }
 
+/** 얼굴 찾기는 그래픽 기능(WebGL)이 필요하다. 꺼진 기기에서는 라이브러리가 영어 경고창을 띄우므로 미리 걸러 낸다 */
+let gl: boolean | null = null;
+function hasGL() {
+  if (gl === null) { const c = document.createElement("canvas"), g = c.getContext("webgl2") ?? c.getContext("webgl"); gl = !!g; g?.getExtension("WEBGL_lose_context")?.loseContext(); }
+  return gl;
+}
+
 /** 얼굴마다 점 468개(사진 픽셀 좌표). 못 찾으면 빈 배열 */
 export async function findFaces(src: HTMLCanvasElement): Promise<Pt[][]> {
+  if (!hasGL()) return [];
   const k = Math.min(1, 1024 / Math.max(src.width, src.height));
   const { c, g } = makeCanvas(src.width * k, src.height * k);
   g.drawImage(src, 0, 0, c.width, c.height);
