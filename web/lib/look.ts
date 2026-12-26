@@ -43,7 +43,7 @@ export const AMT = 50;
 export const on = (l: Look, k: FixKey) => (l.off[k] ? NONE[k] : NONE[k] + ((l.fix[k] - NONE[k]) * l.amt) / 100);
 
 /** 얼굴 둘레를 잘라 AI로 분석해 둔 작업판. 이후 편집은 모두 여기서 한다 */
-export type Scene = { raw: HTMLCanvasElement; fg: HTMLCanvasElement; mask: HTMLCanvasElement; face: Box; lm: Pt[] | null; map: FaceMap | null; spots: Spot[]; found: Box; noMatte: boolean; sideY: number; /** 작업판이 원본 사진의 어디인지 */ at: { x: number; y: number; k: number } };
+export type Scene = { raw: HTMLCanvasElement; fg: HTMLCanvasElement; mask: HTMLCanvasElement; face: Box; lm: Pt[] | null; map: FaceMap | null; spots: Spot[]; found: Box; noMatte: boolean; /** 손으로 다듬기 전의 경계 */ mask0?: HTMLCanvasElement; sideY: number; /** 작업판이 원본 사진의 어디인지 */ at: { x: number; y: number; k: number } };
 
 /** 무거운 계산 전에 안내 문구가 화면에 먼저 그려지게 한다 */
 export const paint = () => new Promise<void>((ok) => setTimeout(ok, 40));

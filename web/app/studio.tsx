@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clampFace, COMP, faceFrom, frame, PRESETS, startFace, type Box, type Fit, type PresetKey } from "@/lib/crop";
 import { AMT, autoFace, compose, cropOf, FIXES, LAYS, moodBg, MOODS, NONE, on, output, paint, prepare, QUICK, thumb, toPhoto, toScene, zoomBox, type Cut, type FixKey, type Lay, type Look, type Mine, type MoodKey, type Scene } from "@/lib/look";
 import Camera from "./camera";
-import type { Spot } from "@/lib/retouch";
+import { snapSpot, type Spot } from "@/lib/retouch";
 import { loadPhoto, makeCanvas, PhotoError, toFile, turn, type Photo } from "@/lib/photo";
 
 type View = "home" | "camera" | "check" | "edit" | "result" | "help";
@@ -17,6 +17,8 @@ const LOOK: Look = { mood: "sky", bg: moodBg("sky"), dir: 0, cp: COMP, lay: "one
 const isMood = (m: string): m is MoodKey => m in MOODS;
 const moodName = (l: Look, mine: Mine[]) => l.keepBg ? "원래 배경" : isMood(l.mood) ? MOODS[l.mood].name : mine[+l.mood.slice(1)]?.name ?? "직접 연출";
 const moved = (a: Box, b: Box) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y), Math.abs(a.w - b.w), Math.abs(a.h - b.h)) > b.h * 0.02;
+const copy = (c: HTMLCanvasElement) => { const m = makeCanvas(c.width, c.height); m.g.drawImage(c, 0, 0); return m.c; };
+const putBack = (to: HTMLCanvasElement, from: HTMLCanvasElement) => { const g = to.getContext("2d"); if (!g) return; g.clearRect(0, 0, to.width, to.height); g.drawImage(from, 0, 0); };
 type Fmt = "image/jpeg" | "image/png";
 
 export default function Studio() {
@@ -152,6 +154,22 @@ export default function Studio() {
     const { box } = frame(scene.raw.width, scene.raw.height, scene.face, PRESETS[preset], look.cp, !look.keepBg, scene.sideY, styled.crop);
     setCustom(toPhoto(scene, box)); setLook((l) => ({ ...l, cp: { ...l.cp, zoom: 100, y: 0 } }));
   }, [view, scene, styled, look, preset]);
+  // 사진 확인으로 돌아오면 손으로 고친 자국을 처음으로 되돌린다. 실수로 돌아온 사람을 위해 되살릴 수 있게 둔다
+  const [kept, setKept] = useState<{ spots: Spot[]; mask: HTMLCanvasElement | null } | null>(null);
+  const spotsNow = useRef<Spot[]>([]);
+  useEffect(() => { spotsNow.current = look.spots; }, [look.spots]);
+  useEffect(() => {
+    if (view !== "check" || !scene) { setKept(null); return; }
+    const spots = spotsNow.current, mask = scene.mask0 ? copy(scene.mask) : null;
+    if (!mask && JSON.stringify(spots) === JSON.stringify(scene.spots)) return;
+    if (scene.mask0) { putBack(scene.mask, scene.mask0); scene.mask0 = undefined; }
+    setLook((l) => ({ ...l, spots: scene.spots })); setKept({ spots, mask });
+  }, [view, scene]);
+  const revive = () => {
+    if (!kept || !scene) return;
+    if (kept.mask) { scene.mask0 = copy(scene.mask); putBack(scene.mask, kept.mask); }
+    setLook((l) => ({ ...l, spots: kept.spots })); setKept(null); setMsg("손으로 고친 것을 되살렸어요");
+  };
   const checked = () => {
     if (!photo || !scene || !area) return;
     const b = area.box, f = scene.found, cx = f.x + f.w / 2, cy = f.y + f.h / 2, { x, y, k } = scene.at;
@@ -177,7 +195,7 @@ export default function Studio() {
       {view === "help" && <Help />}
       {photo && NEEDS_PHOTO.includes(view) && <>
         <ol className="steps">{STEPS.map(([v, n]) => <li key={v} aria-current={v === view ? "step" : undefined}>{n}</li>)}</ol>
-        {view === "check" && scene && area && <Check photo={photo} box={area.box} auto={cropOf(photo, scene, preset, !look.keepBg, null).box} fill={look.bg.c} found={found} shot={shot} preset={preset} setPreset={setPreset} setBox={setCustom} choose={shot ? () => go("camera") : choose}
+        {view === "check" && scene && area && <Check revive={kept ? revive : undefined} photo={photo} box={area.box} auto={cropOf(photo, scene, preset, !look.keepBg, null).box} fill={look.bg.c} found={found} shot={shot} preset={preset} setPreset={setPreset} setBox={setCustom} choose={shot ? () => go("camera") : choose}
           next={checked} turn={() => { setCustom(null); void redo(turn(photo), null); }} reset={() => setCustom(null)} />}
         {view === "edit" && scene && <Edit scene={scene} fit={custom ? "none" : area?.fit ?? "none"} look={styled} setLook={setLook} preset={preset} setPreset={setPreset} cuts={cuts} addCut={(i, f) => void addCut(i, f, f.name)} dropCut={(i) => setCuts((c) => c.map((q, n) => (n === i ? null : q)))} mine={mine} keepMine={keepMine} say={setMsg} prev={() => go("check")} next={() => go("result")} />}
         {view === "result" && scene && <Result key={preset} scene={scene} fit={custom ? "none" : area?.fit ?? "none"} look={styled} cuts={cuts} name={moodName(look, mine)} preset={preset} back={() => go("edit")} fresh={choose} say={setMsg} fail={setError} />}
@@ -228,7 +246,7 @@ function View2({ src, label }: { src: HTMLCanvasElement; label: string }) {
 }
 
 /** 상자로 잡은 부분이 그대로 잘린다. 상자는 언제나 고른 규격의 비율을 지킨다 */
-function Check({ photo, box, auto, fill, found, shot, preset, setPreset, setBox, choose, next, turn, reset }: { photo: Photo; box: Box; auto: Box; fill: string; found: boolean; shot: boolean; preset: PresetKey; setPreset(k: PresetKey): void; setBox(b: Box): void; choose(): void; next(): void; turn(): void; reset(): void }) {
+function Check({ revive, photo, box, auto, fill, found, shot, preset, setPreset, setBox, choose, next, turn, reset }: { revive?: () => void; photo: Photo; box: Box; auto: Box; fill: string; found: boolean; shot: boolean; preset: PresetKey; setPreset(k: PresetKey): void; setBox(b: Box): void; choose(): void; next(): void; turn(): void; reset(): void }) {
   const area = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; f: Box; grip: boolean; id: number } | null>(null);
   const [hold, setHold] = useState<Box | null>(null); // 끄는 동안에는 보이는 범위를 고정한다
@@ -270,6 +288,7 @@ function Check({ photo, box, auto, fill, found, shot, preset, setPreset, setBox,
       </div>
     </div>
     <div>
+      {revive && <div className="kept" role="status"><span>손으로 고친 것을 처음으로 되돌렸어요.</span><button onClick={revive}>되살리기</button></div>}
       <h1>{found ? "자를 부분을 확인해 주세요" : "얼굴이 들어오게 맞춰 주세요"}</h1>
       <p className="sub">{found ? "상자 안이 그대로 사진이 됩니다." : "얼굴을 자동으로 찾지 못했어요."} 상자를 끌어 옮기고, 파란 점으로 크기를 바꾸세요.{out && " 사진 밖은 배경색으로 채워요."}</p>
       <div className="opts" style={{ marginBottom: 12 }}>{(Object.keys(PRESETS) as PresetKey[]).map((k) => <button key={k} aria-pressed={k === preset} onClick={() => setPreset(k)}>{PRESETS[k].name}<small>{PRESETS[k].note}</small></button>)}</div>
@@ -308,17 +327,29 @@ function Edit({ scene, fit, look, setLook, preset, setPreset, cuts, addCut, drop
     return () => cancelAnimationFrame(id);
   }, [scene, look, preset, tab, zoom, cuts, held, marks, brush, rev]);
 
+  // 보정에서 한 일을 하나씩 취소한다
+  type Step = Pick<Look, "spots" | "fix" | "off" | "amt">;
+  const [past, setPast] = useState<Step[]>([]);
+  const mark = () => setPast((p) => [...p.slice(-19), { spots: look.spots, fix: look.fix, off: look.off, amt: look.amt }]);
+  const undo = () => { const p = past[past.length - 1]; if (!p) return; setLook((l) => ({ ...l, ...p })); setPast((q) => q.slice(0, -1)); say("한 번 취소했어요"); };
+  const fresh = () => { mark(); setLook((l) => ({ ...l, spots: scene.spots, fix: { ...QUICK.nat.fix }, off: {}, amt: AMT })); say("보정을 처음으로 되돌렸어요"); };
+  const clean = look.amt === AMT && !Object.values(look.off).some(Boolean) && JSON.stringify([look.fix, look.spots]) === JSON.stringify([QUICK.nat.fix, scene.spots]);
+
   const tap = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!zoom || !scene.map) return;
     const c = e.currentTarget.querySelector("canvas"); if (!c) return;
     const q = c.getBoundingClientRect(), b = zoomBox(scene), x = b.x + ((e.clientX - q.left) / q.width) * b.w, y = b.y + ((e.clientY - q.top) / q.height) * b.h;
     if (x < b.x || y < b.y || x > b.x + b.w || y > b.y + b.h) return;
-    const near = scene.map.fw * 0.035;
+    const near = scene.map.fw * 0.02;
     let i = -1, best = Infinity;
     look.spots.forEach((s, n) => { const d = Math.hypot(s.x - x, s.y - y) - s.r; if (d < near && d < best) { best = d; i = n; } });
     const spots: Spot[] = look.spots.slice();
     if (i >= 0) { const s = spots[i]; if (s.mine) spots.splice(i, 1); else spots[i] = { ...s, keep: !s.keep }; say(s.mine || !s.keep ? "되살렸어요" : "지웠어요"); }
-    else { spots.push({ kind: "spot", x, y, r: scene.map.fw * 0.017, keep: false, mine: true }); say("누른 곳을 지웠어요. 다시 누르면 되살아나요"); }
+    else {
+      const g = scene.fg.getContext("2d", { willReadFrequently: true })!, im = g.getImageData(0, 0, scene.fg.width, scene.fg.height), solid = scene.mask.getContext("2d")!.getImageData(Math.floor(x), Math.floor(y), 1, 1).data[3] > 200, s = solid ? snapSpot({ data: im.data, w: im.width, h: im.height }, x, y, scene.map) : null;
+      if (!s) return say("피부가 아닌 곳이에요. 얼굴의 잡티를 눌러 주세요");
+      spots.push(s); say(look.amt === 0 ? "골라 두었어요. 보정 정도를 올리면 지워져요" : "누른 곳을 지웠어요. 다시 누르면 되살아나요"); }
+    mark();
     setLook((l) => ({ ...l, spots, fix: { ...l.fix, spot: 1 }, off: { ...l.off, spot: false } }));
   };
   const hold = { onPointerDown: () => setHeld(true), onPointerUp: () => setHeld(false), onPointerLeave: () => setHeld(false), onPointerCancel: () => setHeld(false), onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
@@ -338,9 +369,10 @@ function Edit({ scene, fit, look, setLook, preset, setPreset, cuts, addCut, drop
         <p className="sm">{look.keepBg ? "찍은 배경을 그대로 두고 얼굴만 정리해요." : isMood(look.mood) ? MOODS[look.mood].tip : look.mood === "my" ? "지금은 직접 연출한 배경이에요. 위에서 고르면 그 분위기로 바뀝니다." : "내가 저장한 연출이에요."}</p>
       </>}
       {zoom && <>
-        <div className="opts n4">{Object.entries(QUICK).map(([k, q]) => <button key={k} aria-pressed={!Object.values(look.off).some(Boolean) && JSON.stringify(q.fix) === JSON.stringify(look.fix)} onClick={() => setLook((l) => ({ ...l, fix: { ...q.fix }, off: {} }))}>{q.name}</button>)}</div>
+        <div className="opts n4">{Object.entries(QUICK).map(([k, q]) => <button key={k} aria-pressed={!Object.values(look.off).some(Boolean) && JSON.stringify(q.fix) === JSON.stringify(look.fix)} onClick={() => { mark(); setLook((l) => ({ ...l, fix: { ...q.fix }, off: {} })); }}>{q.name}</button>)}</div>
         <p className="sm">{scene.map ? <>사진에서 <b>파란 원은 지운 곳, 자몽색 원은 남긴 곳</b>이에요. 원을 누르면 바뀌고, 다른 곳을 누르면 그 자리도 지웁니다.</> : "얼굴을 찾지 못해 잡티와 다크서클은 고칠 수 없어요. 밝기와 색은 바꿀 수 있어요."}</p>
         <div className="row" style={{ marginBottom: 12 }}><button className="btn s hold" {...hold}>누르는 동안 원본</button><button className="btn s" onClick={() => setMarks(!marks)}>{marks ? "표시 숨기기" : "표시 보이기"}</button></div>
+        <div className="row" style={{ marginBottom: 12 }}><button className="btn s" disabled={!past.length} onClick={undo}>한 번 취소</button><button className="btn s" disabled={clean} onClick={fresh}>보정 처음으로</button></div>
         <div className="card"><p className="sm">아래에서 하나씩 끄거나 세기를 바꿀 수 있어요. 실제 적용은 위의 보정 정도에 맞춰져요.</p><Fixes look={look} setLook={setLook} face={!!scene.map} /></div>
       </>}
       {tab === "my" && <Direct look={look} setLook={setLook} mine={mine} keepMine={keepMine} say={say} brush={() => setBrush(true)} locked={scene.noMatte} />}
@@ -475,7 +507,7 @@ function Brush({ scene, color, say, done }: { scene: Scene; color: string; say(m
   };
   return <div className="two edit fixing">
     <div className="stick"><div className="stage"><canvas ref={ref} className="paint" role="img" aria-label="경계를 다듬을 사진"
-      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); const m = makeCanvas(scene.mask.width, scene.mask.height); m.g.drawImage(scene.mask, 0, 0); undo.current.push(m.c); if (undo.current.length > 6) undo.current.shift(); last.current = at(e); dab(last.current, last.current); }}
+      onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); scene.mask0 ??= copy(scene.mask); const m = makeCanvas(scene.mask.width, scene.mask.height); m.g.drawImage(scene.mask, 0, 0); undo.current.push(m.c); if (undo.current.length > 6) undo.current.shift(); last.current = at(e); dab(last.current, last.current); }}
       onPointerMove={(e) => { if (!last.current) return; const n = at(e); dab(last.current, n); last.current = n; }}
       onPointerUp={() => { last.current = null; }} onPointerCancel={() => { last.current = null; }} /></div></div>
     <div><h1>경계 다듬기</h1><p className="sub">잘못 지워졌거나 덜 지워진 곳을 손가락으로 문지르세요.</p>

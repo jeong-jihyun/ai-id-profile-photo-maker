@@ -50,7 +50,7 @@ test("JPG에 300dpi가 적힌다", () => {
 });
 
 // ── 2단계: 보정과 배경 ──
-import { blur, cleanEdges, findSpots, heal, type FaceMap, type Img } from "../lib/retouch.ts";
+import { blur, cleanEdges, findSpots, heal, type FaceMap, type Img, snapSpot } from "../lib/retouch.ts";
 import { keepMain } from "../lib/ai.ts";
 
 /** 고른 피부 위에 붉은 잡티, 가는 흉터, 검은 점을 하나씩 그린 시험용 얼굴 */
@@ -124,4 +124,17 @@ test("상자로 잡은 영역은 조금도 바뀌지 않고 그대로 잘린다"
 test("자를 영역에서 짐작한 얼굴로 다시 계산해도 같은 영역이 나온다", () => {
   const p = PRESETS.r34, b = { x: 200, y: 200, w: 600, h: 800 }, { box } = frame(1000, 1300, faceFrom(b, p.head), p, COMP, false, 0);
   assert.ok(Math.abs(box.x - b.x) < 0.01 && Math.abs(box.y - b.y) < 0.01 && Math.abs(box.h - b.h) < 0.01);
+});
+const skin = (W: number, H: number, at: (x: number, y: number) => number) => { const data = new Uint8ClampedArray(W * H * 4); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = at(x, y), p = (y * W + x) * 4; data[p] = v; data[p + 1] = v * 0.8; data[p + 2] = v * 0.65; data[p + 3] = 255; } return { data, w: W, h: H }; };
+const whole = (W: number, H: number, fw: number) => ({ x0: 0, y0: 0, w: W, h: H, skin: new Uint8Array(W * H).fill(1), fw, lum: 165, eye: 0 });
+test("턱선처럼 그늘이 지나는 곳을 눌러도 밝은 얼룩이 생기지 않는다", () => {
+  const at = (_: number, y: number) => 200 - 80 / (1 + Math.exp(-(y - 60) / 3)), im = skin(120, 120, at);
+  heal(im, [{ kind: "spot", x: 60, y: 66, r: 7, keep: false, mine: true }], 400, whole(120, 120, 400));
+  for (let y = 50; y < 82; y++) for (let x = 48; x < 72; x++) { const v = im.data[(y * 120 + x) * 4], ok = at(x, y); assert.ok(Math.abs(v - ok) < 22, `${x},${y}: ${v} (원래 ${ok.toFixed(0)})`); }
+});
+test("잡티 옆을 눌러도 잡티 자리를 찾아 지우고, 옷·머리카락은 누르지 않는다", () => {
+  const im = skin(160, 160, (x, y) => (Math.hypot(x - 84, y - 78) < 4 ? 130 : 200)), f = whole(160, 160, 400), s = snapSpot(im, 78, 82, f);
+  assert.ok(s && Math.hypot(s.x - 84, s.y - 78) < 1.5, JSON.stringify(s));
+  heal(im, [s], 400, f); assert.ok(Math.abs(im.data[(78 * 160 + 84) * 4] - 200) < 4);
+  assert.equal(snapSpot(skin(160, 160, () => 30), 80, 80, f), null);
 });

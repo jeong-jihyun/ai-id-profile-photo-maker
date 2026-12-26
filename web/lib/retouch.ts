@@ -3,7 +3,7 @@ import type { Pt } from "./ai.ts";
 
 export type Spot = { kind: "spot" | "scar" | "mole"; x: number; y: number; r: number; keep: boolean; mine?: boolean; px?: number[] };
 export type Img = { data: Uint8ClampedArray; w: number; h: number };
-export type FaceMap = { x0: number; y0: number; w: number; h: number; skin: Uint8Array; fw: number; lum: number; eye: number };
+export type FaceMap = { x0: number; y0: number; w: number; h: number; skin: Uint8Array; fw: number; lum: number; eye: number; /** 양쪽 입꼬리 */ corners?: Pt[] };
 
 export const OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 const EYES = [[33, 246, 161, 160, 159, 158, 157, 173, 133, 155, 154, 153, 145, 144, 163, 7], [362, 398, 384, 385, 386, 387, 388, 466, 263, 249, 390, 373, 374, 380, 381, 382]];
@@ -58,7 +58,7 @@ export function mapFace(im: Img, lm: Pt[]): FaceMap {
   list.sort((a, b) => a - b);
   const lum = list[Math.floor(list.length * 0.55)] ?? 160, soft = blur(L, w, h, Math.max(1, fw * 0.012));
   for (let i = 0; i < skin.length; i++) if (soft[i] < lum * 0.74) skin[i] = 0;
-  return { x0, y0, w, h, skin, fw, lum, eye: Math.max(lm[145].y, lm[374].y) };
+  return { x0, y0, w, h, skin, fw, lum, eye: Math.max(lm[145].y, lm[374].y), corners: [lm[61], lm[291]] };
 }
 
 /** 주변보다 어둡거나 붉은 작은 점을 찾는다 */
@@ -89,10 +89,81 @@ export function findSpots(im: Img, f: FaceMap): Spot[] {
     const inner = deep[Math.round(cy) * w + Math.round(cx)], up = cy + y0 < f.eye;
     if (long > 2 && (up || inner < 0.97)) continue; // 이마·관자놀이의 긴 것은 머리카락, 가장자리의 긴 것은 주름
     if (inner < (up ? 0.97 : 0.9) && a1 > fw * 0.012) continue; // 눈가·콧방울 옆 그늘
+    // 입꼬리 옆의 그늘과 팔자·입가 주름은 흉터가 아니다
+    if (f.corners?.some((c) => { const q = Math.hypot(cx + x0 - c.x, cy + y0 - c.y); return q < fw * 0.085 || (long > 2 && q < fw * 0.16); })) continue;
     const kind = long > 2 ? "scar" : dl > 20 && dc < dl * 0.75 && Math.sqrt(all.length / Math.PI) < fw * 0.019 ? "mole" : "spot";
     out.push({ kind, x: cx + x0, y: cy + y0, r: Math.max(a1, fw * 0.008) + fw * 0.004, keep: kind === "mole", px: kind === "scar" ? px.map((p) => ((((p / w) | 0) + y0) * im.w) + (p % w) + x0) : undefined });
   }
   return out.sort((a, b) => b.r - a.r).slice(0, 60);
+}
+
+/** 고른 자리를 둘레 색에서 이어 칠한다. 둘레의 밝은 쪽은 밝게, 그늘진 쪽은 어둡게 이어져 턱선·콧방울 옆에도 얼룩이 남지 않는다 */
+function patch(d: Uint8ClampedArray, src: Uint8ClampedArray, W: number, x0: number, y0: number, w: number, h: number, s: Spot, spots: Spot[], fw: number, isSkin: (x: number, y: number) => boolean) {
+  const n = w * h, U = new Uint8Array(n), edge = Math.max(1.5, fw * 0.006), at = (i: number) => (((i / w) | 0) + y0) * W + (i % w) + x0, D = new Float32Array(n);
+  const lum: number[] = []; for (let i = 0; i < n; i += 3) lum.push(luma(src, at(i) * 4));
+  lum.sort((a, b) => a - b); const mid = lum[Math.floor(lum.length * 0.6)] ?? 128;
+  // U: 0 믿을 수 있는 피부, 1 채울 자리(다른 잡티 포함), 2 머리카락·눈썹처럼 색을 가져오면 안 되는 곳
+  for (let i = 0; i < n; i++) {
+    const X = (i % w) + x0, Y = ((i / w) | 0) + y0; 
+    // 흉터는 동그라미가 아니라 그 모양대로 고친다
+    if (s.px) { let q = Infinity; for (const p of s.px) q = Math.min(q, Math.hypot((p % W) - X, ((p / W) | 0) - Y)); D[i] = s.r + q - fw * 0.006; } else D[i] = Math.hypot(X - s.x, Y - s.y);
+    if (D[i] <= s.r + edge || spots.some((o) => o !== s && !o.px && Math.hypot(X - o.x, Y - o.y) <= o.r)) U[i] = 1;
+    else if (!isSkin(X, Y) && luma(src, at(i) * 4) < mid * 0.55) U[i] = 2;
+  }
+  const list: number[] = []; for (let i = 0; i < n; i++) if (U[i] === 1 && D[i] <= s.r * 2 + edge * 3) list.push(i);
+  // 결: 밝기가 비슷한 옆자리에서 잔무늬만 옮긴다
+  const R = Math.ceil((s.r + edge) * 2.1), c0 = Math.round(s.y - y0) * w + Math.round(s.x - x0); let off = 0;
+  for (let k = 0; k < 8 && !off; k++) { const x = Math.round(s.x - x0 + Math.cos((k * Math.PI) / 4) * R), y = Math.round(s.y - y0 + Math.sin((k * Math.PI) / 4) * R); if (x > s.r && y > s.r && x < w - s.r && y < h - s.r && !U[y * w + x] && isSkin(x + x0, y + y0)) off = y * w + x - c0; }
+  for (let c = 0; c < 3; c++) {
+    const I = new Float32Array(n); for (let i = 0; i < n; i++) I[i] = src[at(i) * 4 + c];
+    const Lo = blur(I, w, h, Math.max(1, fw * 0.005)), V = new Float32Array(n);
+    let sum = 0, cnt = 0; for (let i = 0; i < n; i++) if (!U[i]) { V[i] = Lo[i]; if (D[i] < s.r * 2 + edge * 2) { sum += Lo[i]; cnt++; } }
+    if (cnt < 6) return;
+    for (const i of list) V[i] = sum / cnt;
+    for (let t = 0; t < 400; t++) {
+      let far = 0;
+      for (const i of list) {
+        const x = i % w, y = (i / w) | 0; let a = 0, k = 0;
+        if (x > 0 && U[i - 1] < 2) { a += U[i - 1] && D[i - 1] > s.r * 2 + edge * 3 ? V[i] : V[i - 1]; k++; }
+        if (x < w - 1 && U[i + 1] < 2) { a += U[i + 1] && D[i + 1] > s.r * 2 + edge * 3 ? V[i] : V[i + 1]; k++; }
+        if (y > 0 && U[i - w] < 2) { a += U[i - w] && D[i - w] > s.r * 2 + edge * 3 ? V[i] : V[i - w]; k++; }
+        if (y < h - 1 && U[i + w] < 2) { a += U[i + w] && D[i + w] > s.r * 2 + edge * 3 ? V[i] : V[i + w]; k++; }
+        if (!k) continue; const v = V[i] + (a / k - V[i]) * 1.7; far = Math.max(far, Math.abs(v - V[i])); V[i] = v;
+      }
+      if (far < 0.08) break;
+    }
+    for (const i of list) {
+      const a = clamp((s.r + edge - D[i]) / edge, 0, 1); if (!a) continue;
+      const j = i + off, g = off && j >= 0 && j < n ? clamp(I[j] - Lo[j], -8, 8) : 0, p = at(i) * 4 + c;
+      d[p] = d[p] * (1 - a) + (V[i] + g) * a;
+    }
+  }
+}
+
+/** 손가락으로 누른 곳 가까이에 있는 진짜 잡티를 찾아 자리와 크기를 맞춘다. 피부가 아니면 null */
+export function snapSpot(im: Img, x: number, y: number, f: FaceMap): Spot | null {
+  const R = Math.ceil(f.fw * 0.07), x0 = clamp(Math.floor(x) - R, 0, im.w - 1), y0 = clamp(Math.floor(y) - R, 0, im.h - 1), w = Math.min(im.w, Math.floor(x) + R) - x0, h = Math.min(im.h, Math.floor(y) + R) - y0;
+  if (w < 5 || h < 5) return null;
+  const n = w * h, L = new Float32Array(n), C = new Float32Array(n), near = f.fw * 0.032; let warm = 0, lum = 0, k = 0;
+  for (let i = 0; i < n; i++) {
+    const p = ((((i / w) | 0) + y0) * im.w + (i % w) + x0) * 4; L[i] = luma(im.data, p); C[i] = im.data[p] - im.data[p + 1];
+    if (Math.hypot((i % w) + x0 - x, ((i / w) | 0) + y0 - y) < near) { warm += im.data[p] - im.data[p + 2]; lum += L[i]; k++; }
+  }
+  if (!k || lum / k < f.lum * 0.4 || warm / k < 6) return null; // 머리카락·옷·배경
+  const mine: Spot = { kind: "spot", x, y, r: f.fw * 0.011, keep: false, mine: true };
+  const fine = Math.max(0.8, f.fw * 0.0035), Lf = blur(L, w, h, fine), Cf = blur(C, w, h, fine), Lw = blur(L, w, h, f.fw * 0.02), Cw = blur(C, w, h, f.fw * 0.02), D = new Float32Array(n);
+  let top = -1, best = 0;
+  for (let i = 0; i < n; i++) {
+    D[i] = Math.max(0, Lw[i] - Lf[i]) + 0.9 * Math.max(0, Cf[i] - Cw[i]);
+    const q = Math.hypot((i % w) + x0 - x, ((i / w) | 0) + y0 - y), v = q < near ? D[i] * (1 - 0.6 * (q / near)) : 0; if (v > best) { best = v; top = i; }
+  }
+  if (top < 0 || D[top] < 3) return mine;
+  const seen = new Uint8Array(n), q = [top], all: number[] = []; seen[top] = 1;
+  while (q.length) { const p = q.pop()!; all.push(p); for (const m of [p - 1, p + 1, p - w, p + w]) if (m >= 0 && m < n && !seen[m] && D[m] > D[top] * 0.45) { seen[m] = 1; q.push(m); } }
+  const cx = all.reduce((t, p) => t + (p % w), 0) / all.length, cy = all.reduce((t, p) => t + ((p / w) | 0), 0) / all.length, r = Math.max(...all.map((p) => Math.hypot((p % w) - cx, ((p / w) | 0) - cy)));
+  // 길쭉하거나 큰 것은 잡티가 아니라 그늘·주름이므로 누른 자리만 작게 고친다
+  if (r > f.fw * 0.026 || all.length < r * r * 1.1) return mine;
+  return { ...mine, x: cx + x0, y: cy + y0, r: clamp(r + f.fw * 0.003, f.fw * 0.008, f.fw * 0.026) };
 }
 
 /** 고른 자리를 주변 피부색으로 메우고, 옆 피부의 결을 옮겨 심는다 */
@@ -102,32 +173,7 @@ export function heal(im: Img, spots: Spot[], fw: number, f?: FaceMap) {
   for (const s of spots) {
     const m = Math.ceil(s.r * 3 + fw * 0.02), x0 = Math.max(0, Math.floor(s.x) - m), y0 = Math.max(0, Math.floor(s.y) - m), w = Math.min(im.w, Math.floor(s.x) + m) - x0, h = Math.min(im.h, Math.floor(s.y) + m) - y0;
     if (w < 3 || h < 3) continue;
-    const n = w * h, M = new Float32Array(n);
-    if (s.px) { for (const p of s.px) { const x = (p % im.w) - x0, y = ((p / im.w) | 0) - y0; if (x >= 0 && y >= 0 && x < w && y < h) M[y * w + x] = 1; } }
-    else for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (Math.hypot(x + x0 - s.x, y + y0 - s.y) <= s.r) M[y * w + x] = 1;
-    const soft = blur(M, w, h, Math.max(1, fw * 0.004)), A = new Float32Array(n);
-    for (let i = 0; i < n; i++) A[i] = clamp(soft[i] * (s.px ? 5 : 1.9), 0, 1);
-    // 메울 색은 이 자리와 다른 잡티, 그리고 훨씬 어두운 곳(머리카락)을 빼고 평균한다
-    const lum: number[] = []; for (let i = 0; i < n; i++) if (A[i] < 0.02) lum.push(luma(src, ((((i / w) | 0) + y0) * im.w + (i % w) + x0) * 4));
-    lum.sort((a, b) => a - b); const mid = lum[Math.floor(lum.length * 0.6)] ?? 128;
-    const K = new Float32Array(n);
-    for (let i = 0; i < n; i++) { const X = (i % w) + x0, Y = ((i / w) | 0) + y0, l = luma(src, (Y * im.w + X) * 4); K[i] = A[i] < 0.02 && isSkin(X, Y) && l > mid * 0.82 && l < mid * 1.2 && !spots.some((o) => o !== s && Math.hypot(X - o.x, Y - o.y) < o.r) ? 1 : 0; }
-    const sg = Math.max(2, s.r * 0.9), Kb = blur(K, w, h, sg);
-    // 결을 가져올 옆자리
-    const ang = [0, 1, 2, 3, 4, 5, 6, 7].map((k) => (k * Math.PI) / 4), R = s.r * 2.2 + 2;
-    let off: [number, number] | null = null;
-    for (const a of ang) { const ox = Math.round(Math.cos(a) * R), oy = Math.round(Math.sin(a) * R), i = (Math.round(s.y) - y0 + oy) * w + Math.round(s.x) - x0 + ox; if (K[i] && Kb[i] > 0.6) { off = [ox, oy]; break; } }
-    for (let c = 0; c < 3; c++) {
-      const I = new Float32Array(n), G = new Float32Array(n);
-      for (let i = 0; i < n; i++) { I[i] = src[((((i / w) | 0) + y0) * im.w + (i % w) + x0) * 4 + c]; G[i] = I[i] * K[i]; }
-      const Gb = blur(G, w, h, sg), Lo = blur(I, w, h, Math.max(1, fw * 0.008));
-      for (let i = 0; i < n; i++) {
-        if (A[i] <= 0 || Kb[i] < 0.002) continue;
-        const x = i % w, y = (i / w) | 0; let v = Gb[i] / Kb[i];
-        if (off) { const j = clamp(y + off[1], 0, h - 1) * w + clamp(x + off[0], 0, w - 1); v += clamp(I[j] - Lo[j], -7, 7); }
-        const p = ((y + y0) * im.w + x + x0) * 4 + c; d[p] = d[p] * (1 - A[i]) + v * A[i];
-      }
-    }
+    patch(d, src, im.w, x0, y0, w, h, s, spots, fw, isSkin);
   }
 }
 
