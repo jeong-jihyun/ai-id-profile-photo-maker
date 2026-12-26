@@ -7,6 +7,12 @@ type View = "home" | "check" | "edit" | "result" | "help";
 const VIEWS: View[] = ["home", "check", "edit", "result", "help"];
 const NEEDS_PHOTO: View[] = ["check", "edit", "result"];
 const STEPS: [View, string][] = [["check", "사진 확인"], ["edit", "꾸미기"], ["result", "저장"]];
+type SampleKey = "w" | "m";
+/** 예시 사진은 AI로 만든 가상 인물. 얼굴 상자는 사진에 맞춰 미리 재 둔 값이다. */
+const SAMPLES: Record<SampleKey, { name: string; face: Box }> = {
+  w: { name: "여성", face: { x: 315, y: 235, w: 460, h: 600 } },
+  m: { name: "남성", face: { x: 310, y: 225, w: 470, h: 640 } },
+};
 type Fmt = "image/jpeg" | "image/png";
 
 export default function Studio() {
@@ -27,14 +33,14 @@ export default function Studio() {
     setView(v); window.scrollTo(0, 0);
   }, []);
 
-  const open = useCallback(async (file: Blob, name: string, to: View = "check", replace = false) => {
+  const open = useCallback(async (file: Blob, name: string, to: View = "check", replace = false, box?: Box) => {
     const id = ++run.current;
     setError(""); setBusy("사진을 여는 중이에요");
     try {
       const p = await loadPhoto(file, name, (m) => id === run.current && setBusy(m));
       if (id !== run.current) return;
       has.current = true;
-      setPhoto(p); setFace(startFace(p.w, p.h)); go(to, replace);
+      setPhoto(p); setFace(box ?? startFace(p.w, p.h)); go(to, replace);
     } catch (e) {
       if (id !== run.current) return;
       setError(e instanceof PhotoError ? e.message : "사진을 여는 중에 문제가 생겼어요. 다른 사진으로 다시 해 주세요.");
@@ -42,9 +48,12 @@ export default function Studio() {
     } finally { if (id === run.current) setBusy(""); }
   }, [go]);
 
-  const sample = useCallback(async (to: View = "check", replace = false) => {
-    try { await open(await (await fetch("/sample.jpg")).blob(), "예시 그림", to, replace); }
-    catch { setError("예시 그림을 불러오지 못했어요. 인터넷 연결을 확인해 주세요."); }
+  const sample = useCallback(async (k: SampleKey, to: View = "check", replace = false) => {
+    try {
+      const res = await fetch(`/sample-${k}.jpg`);
+      if (!res.ok) throw new Error(String(res.status));
+      await open(await res.blob(), "예시 사진", to, replace, SAMPLES[k].face);
+    } catch { setError("예시 사진을 불러오지 못했어요. 인터넷 연결을 확인해 주세요."); }
   }, [open]);
 
   useEffect(() => {
@@ -55,7 +64,7 @@ export default function Studio() {
       setError(""); setView(ok ? v : "home"); window.scrollTo(0, 0);
     };
     const demo = new URLSearchParams(window.location.search).get("demo") as View | null; // 화면 점검용
-    if (demo && NEEDS_PHOTO.includes(demo)) void sample(demo, true);
+    if (demo && NEEDS_PHOTO.includes(demo)) void sample("w", demo, true);
     else if (demo === "help") go("help", true);
     else read();
     window.addEventListener("popstate", read);
@@ -90,7 +99,7 @@ export default function Studio() {
       <input ref={input} className="file" type="file" tabIndex={-1} aria-label="사진 파일" accept="image/*,.heic,.heif"
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void open(f, f.name); }} />
       {error && <div className="warn" role="alert">{error}</div>}
-      {view === "home" && <Home choose={choose} sample={() => void sample()} back={photo ? () => go("check") : undefined} />}
+      {view === "home" && <Home choose={choose} sample={(k) => void sample(k)} back={photo ? () => go("check") : undefined} />}
       {view === "help" && <Help />}
       {photo && NEEDS_PHOTO.includes(view) && <>
         <ol className="steps">{STEPS.map(([v, n]) => <li key={v} aria-current={v === view ? "step" : undefined}>{n}</li>)}</ol>
@@ -106,20 +115,23 @@ export default function Studio() {
   </>;
 }
 
-function Home({ choose, sample, back }: { choose(): void; sample(): void; back?: () => void }) {
+function Home({ choose, sample, back }: { choose(): void; sample(k: SampleKey): void; back?: () => void }) {
   return <div className="two">
     <div className="hero">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <figure><img src="/sample.jpg" width={900} height={1200} alt="예시 그림: 방에서 찍은 상반신" />찍은 사진</figure>
+      <figure><img src="/sample-w.jpg" width={1086} height={1448} alt="예시: 방에서 찍은 상반신 사진" />찍은 사진</figure>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <figure><img src="/sample-3x4.jpg" width={354} height={472} alt="예시 그림: 이력서 3×4 규격으로 자른 모습" />규격에 맞춘 사진</figure>
+      <figure><img src="/sample-w-3x4.jpg" width={708} height={944} alt="예시: 이력서 3×4 규격으로 자른 모습" />규격에 맞춘 사진</figure>
     </div>
     <div>
       <h1>내 얼굴 그대로,<br />규격에 딱 맞게</h1>
       <p className="sub">셀카를 이력서와 SNS 크기로 잘라 저장하세요. 배경, 보정, 분위기 연출은 준비하고 있어요.</p>
       <button className="btn" onClick={choose}>사진 고르기</button>
       {back && <button className="btn s" onClick={back}>하던 사진 이어서 하기</button>}
-      <button className="btn w" onClick={sample} style={{ marginBottom: 14 }}>예시 그림으로 먼저 해 보기</button>
+      <div className="card tries"><h2>예시 사진으로 먼저 해 보기</h2><div>{(Object.keys(SAMPLES) as SampleKey[]).map((k) =>
+        // eslint-disable-next-line @next/next/no-img-element
+        <button key={k} onClick={() => sample(k)}><img src={`/sample-${k}-thumb.jpg`} width={168} height={224} alt="" />{SAMPLES[k].name} 예시</button>)}</div>
+        <p className="sm">이 화면의 인물은 모두 AI로 만든 가상 인물이에요.</p></div>
       <div className="card"><ul className="list">
         <li><b>사진은 이 기기 밖으로 나가지 않아요</b><span className="sm">회원 가입도, 서버 저장도 없습니다.</span></li>
         <li><b>여권·신분증 제출용이 아니에요</b><span className="sm">이력서, 사원증, SNS 프로필에 쓰세요.</span></li>

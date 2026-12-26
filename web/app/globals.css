@@ -26,6 +26,7 @@ main.wrap{padding:18px 20px 48px}
 .steps{display:flex;gap:8px;margin:0 0 18px;padding:0;list-style:none;font-size:14px;color:var(--sub)}.steps li{flex:1;border-top:4px solid var(--line);padding-top:7px}.steps [aria-current]{border-color:var(--blue);color:var(--ink);font-weight:700}
 .hero{background:linear-gradient(140deg,#e2eaff,#fbe6df);border-radius:22px;padding:22px 16px;display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:18px}
 .hero figure{margin:0;text-align:center;font-size:14px;font-weight:600;width:36%;max-width:170px}.hero figure+figure{width:42%;max-width:200px}.hero img{border-radius:12px;box-shadow:0 12px 26px #23385c30;margin-bottom:8px;width:100%;height:auto}
+.btn+.card{margin-top:14px}.tries>div{display:flex;gap:10px}.tries button{flex:1;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:14px;padding:8px;font-weight:600;font-size:15px;text-align:left}.tries img{width:52px;height:68px;object-fit:cover;border-radius:9px;flex:none}.tries p{margin:10px 0 0}
 .list{margin:0;padding:0;list-style:none}.list li{padding:10px 0;border-top:1px solid var(--line)}.list li:first-child{border:0;padding-top:0}.list li:last-child{padding-bottom:0}.list b{display:block}
 .chk li{display:flex;justify-content:space-between;gap:12px}.chk b{color:var(--blue-d);text-align:right}.chk .bad b{color:var(--red-d)}
 .file{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
