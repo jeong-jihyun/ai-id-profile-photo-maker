@@ -132,7 +132,9 @@ export function compose(s: Scene, l: Look, b: Box, w: number, h: number, before 
   const { c, g } = makeCanvas(w, h), k = c.width / b.w, put = (t: CanvasRenderingContext2D, i: CanvasImageSource) => t.drawImage(i, -b.x * k, -b.y * k, s.raw.width * k, s.raw.height * k);
   const f = s.face, fx = (f.x + f.w / 2 - b.x) * k, fy = (f.y + f.h * 0.6 - b.y) * k, fr = (f.h / 2) * k, lum = s.map?.lum ?? 165;
   if (before || l.keepBg) {
-    g.fillStyle = "#d8d2c8"; g.fillRect(0, 0, w, h); put(g, before ? s.raw : skinDone(s, l));
+    g.fillStyle = "#d8d2c8"; g.fillRect(0, 0, w, h); put(g, s.raw);
+    // 테두리 색을 고친 사람 그림은 마스크로 오려서 얹어야 머리카락 둘레가 번지지 않는다
+    if (!before) { const p = makeCanvas(w, h); put(p.g, s.mask); p.g.globalCompositeOperation = "source-in"; put(p.g, skinDone(s, l)); g.drawImage(p.c, 0, 0); }
     if (!before) { tone(g, c.width, c.height, l, lum, fx, fy, fr); sharpen(g, c.width, c.height, on(l, "sh") / 100); }
     return c;
   }
