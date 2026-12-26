@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { clampFace, COMP, PRESETS, startFace, turnFace, type Box, type PresetKey } from "@/lib/crop";
-import { AMT, autoFace, compose, FIXES, LAYS, moodBg, MOODS, NONE, on, output, paint, prepare, QUICK, thumb, zoomBox, type Cut, type FixKey, type Lay, type Look, type Mine, type MoodKey, type Scene } from "@/lib/look";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { clampFace, COMP, faceFrom, frame, PRESETS, startFace, type Box, type Fit, type PresetKey } from "@/lib/crop";
+import { AMT, autoFace, compose, cropOf, FIXES, LAYS, moodBg, MOODS, NONE, on, output, paint, prepare, QUICK, thumb, toPhoto, toScene, zoomBox, type Cut, type FixKey, type Lay, type Look, type Mine, type MoodKey, type Scene } from "@/lib/look";
 import Camera from "./camera";
 import type { Spot } from "@/lib/retouch";
 import { loadPhoto, makeCanvas, PhotoError, toFile, turn, type Photo } from "@/lib/photo";
@@ -22,10 +22,10 @@ type Fmt = "image/jpeg" | "image/png";
 export default function Studio() {
   const [view, setView] = useState<View>("home");
   const [photo, setPhoto] = useState<Photo | null>(null);
-  const [face, setFace] = useState<Box>({ x: 0, y: 0, w: 1, h: 1 });
   const [found, setFound] = useState(false);
   const [scene, setScene] = useState<Scene | null>(null);
   const [look, setLook] = useState<Look>(LOOK);
+  const [custom, setCustom] = useState<Box | null>(null); // 사용자가 직접 잡은 자를 영역(원본 사진 좌표)
   const [cuts, setCuts] = useState<Cut[]>([null, null]);
   const [mine, setMine] = useState<Mine[]>([]);
   const [shot, setShot] = useState(false); // 앱에서 직접 찍은 사진인지
@@ -44,13 +44,13 @@ export default function Studio() {
   }, []);
 
   /** 얼굴 찾기 → 배경 지우기 → 피부 살피기. 모두 이 기기 안에서 한다 */
-  const analyse = useCallback(async (p: Photo, box: Box | null, id: number) => {
+  const analyse = useCallback(async (p: Photo, box: Box | null, id: number, need?: Box) => {
     const say = (m: string) => { if (id === run.current) setBusy(m); };
     say("얼굴을 찾는 중이에요"); await paint();
     const hit = box ?? (await autoFace(p));
-    const sc = await prepare(p, hit ?? startFace(p.w, p.h), !box && !!hit, say);
+    const sc = await prepare(p, hit ?? startFace(p.w, p.h), !box && !!hit, say, need);
     if (id !== run.current) return false;
-    setScene(sc); setFace(sc.found); setFound(!!hit);
+    setScene(sc); setFound(!!sc.lm || (!box && !!hit));
     setLook((l) => ({ ...l, spots: sc.spots, keepBg: sc.noMatte || l.keepBg }));
     if (sc.noMatte) setError("배경 지우기를 준비하지 못했어요. 인터넷 연결을 확인하고 사진을 다시 골라 주세요. 자르기와 보정은 쓸 수 있어요.");
     return true;
@@ -64,6 +64,7 @@ export default function Studio() {
       if (id !== run.current) return;
       setLook((l) => ({ ...l, keepBg: false })); setCuts([null, null]);
       if (!(await analyse(p, null, id))) return;
+      setCustom(null); setLook((l) => ({ ...l, cp: COMP }));
       has.current = true; setPhoto(p); go(to, replace);
     } catch (e) {
       if (id !== run.current) return;
@@ -87,9 +88,9 @@ export default function Studio() {
   };
 
   /** 얼굴 상자를 옮겼거나 사진을 돌렸을 때 다시 살핀다 */
-  const redo = async (p: Photo, box: Box | null, then?: () => void) => {
+  const redo = async (p: Photo, box: Box | null, then?: () => void, need?: Box) => {
     const id = ++run.current; setError("");
-    try { if (await analyse(p, box, id)) { setPhoto(p); then?.(); } }
+    try { if (await analyse(p, box, id, need)) { setPhoto(p); then?.(); } }
     catch { setError("사진을 살피는 중에 문제가 생겼어요. 다시 한 번 눌러 주세요."); }
     finally { if (id === run.current) setBusy(""); }
   };
@@ -142,6 +143,24 @@ export default function Studio() {
   useEffect(() => { try { const n = Number(localStorage.getItem("amt") ?? NaN); if (n >= 0 && n <= 100) setLook((l) => ({ ...l, amt: n })); } catch { /* 저장이 막힌 브라우저 */ } }, []);
   useEffect(() => { try { if (look.amt !== AMT || localStorage.getItem("amt")) localStorage.setItem("amt", String(look.amt)); } catch { /* 저장이 막힌 브라우저 */ } }, [look.amt]);
 
+  // 사진 확인의 상자와 꾸미기·결과가 같은 영역을 쓴다
+  const area = useMemo(() => (photo && scene ? cropOf(photo, scene, preset, !look.keepBg, custom) : null), [photo, scene, preset, look.keepBg, custom]);
+  const styled = useMemo<Look>(() => ({ ...look, crop: scene && area ? toScene(scene, area.box) : null }), [look, scene, area]);
+  // 꾸미기에서 크기·위치를 바꾸고 돌아오면 상자도 그 모습으로 맞춘다
+  useEffect(() => {
+    if (view !== "check" || !scene || !styled.crop || (look.cp.zoom === 100 && !look.cp.y)) return;
+    const { box } = frame(scene.raw.width, scene.raw.height, scene.face, PRESETS[preset], look.cp, !look.keepBg, scene.sideY, styled.crop);
+    setCustom(toPhoto(scene, box)); setLook((l) => ({ ...l, cp: { ...l.cp, zoom: 100, y: 0 } }));
+  }, [view, scene, styled, look, preset]);
+  const checked = () => {
+    if (!photo || !scene || !area) return;
+    const b = area.box, f = scene.found, cx = f.x + f.w / 2, cy = f.y + f.h / 2, { x, y, k } = scene.at;
+    const off = !found || cx < b.x || cx > b.x + b.w || cy < b.y || cy > b.y + b.h, guess = off ? clampFace(photo.w, photo.h, faceFrom(b, PRESETS[preset].head)) : f;
+    const short = Math.max(0, b.x) < x - 1 || Math.max(0, b.y) < y - 1 || Math.min(photo.w, b.x + b.w) > x + scene.raw.width / k + 1 || b.y + b.h > y + scene.raw.height / k + 1;
+    if (!short && !moved(guess, f)) return go("edit");
+    setCustom(b); void redo(photo, guess, () => go("edit"), b);
+  };
+
   const choose = () => input.current?.click();
 
   return <>
@@ -158,11 +177,10 @@ export default function Studio() {
       {view === "help" && <Help />}
       {photo && NEEDS_PHOTO.includes(view) && <>
         <ol className="steps">{STEPS.map(([v, n]) => <li key={v} aria-current={v === view ? "step" : undefined}>{n}</li>)}</ol>
-        {view === "check" && <Check photo={photo} face={face} found={found} shot={shot} setFace={setFace} choose={shot ? () => go("camera") : choose}
-          next={() => { if (scene && !moved(face, scene.found)) go("edit"); else void redo(photo, face, () => go("edit")); }}
-          turn={() => void redo(turn(photo), null)} reset={() => scene && setFace(scene.found)} />}
-        {view === "edit" && scene && <Edit scene={scene} look={look} setLook={setLook} preset={preset} setPreset={setPreset} cuts={cuts} addCut={(i, f) => void addCut(i, f, f.name)} dropCut={(i) => setCuts((c) => c.map((q, n) => (n === i ? null : q)))} mine={mine} keepMine={keepMine} say={setMsg} prev={() => go("check")} next={() => go("result")} />}
-        {view === "result" && scene && <Result key={preset} scene={scene} look={look} cuts={cuts} name={moodName(look, mine)} preset={preset} back={() => go("edit")} fresh={choose} say={setMsg} fail={setError} />}
+        {view === "check" && scene && area && <Check photo={photo} box={area.box} auto={cropOf(photo, scene, preset, !look.keepBg, null).box} fill={look.bg.c} found={found} shot={shot} preset={preset} setPreset={setPreset} setBox={setCustom} choose={shot ? () => go("camera") : choose}
+          next={checked} turn={() => { setCustom(null); void redo(turn(photo), null); }} reset={() => setCustom(null)} />}
+        {view === "edit" && scene && <Edit scene={scene} fit={custom ? "none" : area?.fit ?? "none"} look={styled} setLook={setLook} preset={preset} setPreset={setPreset} cuts={cuts} addCut={(i, f) => void addCut(i, f, f.name)} dropCut={(i) => setCuts((c) => c.map((q, n) => (n === i ? null : q)))} mine={mine} keepMine={keepMine} say={setMsg} prev={() => go("check")} next={() => go("result")} />}
+        {view === "result" && scene && <Result key={preset} scene={scene} fit={custom ? "none" : area?.fit ?? "none"} look={styled} cuts={cuts} name={moodName(look, mine)} preset={preset} back={() => go("edit")} fresh={choose} say={setMsg} fail={setError} />}
       </>}
     </main>
     {busy && <div className="busy" role="status">{busy}</div>}
@@ -209,45 +227,52 @@ function View2({ src, label }: { src: HTMLCanvasElement; label: string }) {
   return <canvas ref={ref} role="img" aria-label={label} />;
 }
 
-function Check({ photo, face, found, shot, setFace, choose, next, turn, reset }: { photo: Photo; face: Box; found: boolean; shot: boolean; setFace(b: Box): void; choose(): void; next(): void; turn(): void; reset(): void }) {
+/** 상자로 잡은 부분이 그대로 잘린다. 상자는 언제나 고른 규격의 비율을 지킨다 */
+function Check({ photo, box, auto, fill, found, shot, preset, setPreset, setBox, choose, next, turn, reset }: { photo: Photo; box: Box; auto: Box; fill: string; found: boolean; shot: boolean; preset: PresetKey; setPreset(k: PresetKey): void; setBox(b: Box): void; choose(): void; next(): void; turn(): void; reset(): void }) {
   const area = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; y: number; f: Box; grip: boolean; id: number } | null>(null);
-  const { w: W, h: H, quality: q } = photo;
+  const [hold, setHold] = useState<Box | null>(null); // 끄는 동안에는 보이는 범위를 고정한다
+  const { w: W, h: H, quality: q } = photo, ratio = PRESETS[preset].w / PRESETS[preset].h;
+  // 보이는 범위: 사진 + 머리 위나 옆이 모자라 배경색으로 채울 자리
+  const x0 = Math.min(0, auto.x, box.x), y0 = Math.min(0, auto.y, box.y);
+  const V = hold ?? { x: x0, y: y0, w: Math.max(W, auto.x + auto.w, box.x + box.w) - x0, h: Math.max(H, box.y + box.h) - y0 };
+  const put = (f: Box, dx: number, dy: number, dw: number) => {
+    const min = Math.min(W, H) * 0.15, w = Math.max(min, Math.min(f.w + dw, V.w, V.h * ratio, ...(dw ? [V.x + V.w - f.x, (V.y + V.h - f.y) * ratio] : []))), h = w / ratio;
+    setBox({ w, h, x: Math.max(V.x, Math.min(V.x + V.w - w, f.x + dx)), y: Math.max(V.y, Math.min(V.y + V.h - h, f.y + dy)) });
+  };
   const move = (e: React.PointerEvent) => {
     const d = drag.current; if (!d || d.id !== e.pointerId || !area.current) return;
-    const k = W / area.current.clientWidth, dx = (e.clientX - d.x) * k, dy = (e.clientY - d.y) * k;
-    if (d.grip) {
-      // 크기를 바꿀 때 왼쪽 위 모서리는 그대로 둔다
-      const min = Math.min(W, H) * 0.08;
-      setFace({ ...d.f, w: Math.max(min, Math.min(W - d.f.x, d.f.w + dx)), h: Math.max(min, Math.min(H - d.f.y, d.f.h + dy)) });
-    } else setFace(clampFace(W, H, { ...d.f, x: d.f.x + dx, y: d.f.y + dy }));
+    const k = V.w / area.current.clientWidth, dx = (e.clientX - d.x) * k, dy = (e.clientY - d.y) * k;
+    if (d.grip) put(d.f, 0, 0, (dx + dy * ratio) / 2 || 0.01); else put(d.f, dx, dy, 0);
   };
-  const end = () => { drag.current = null; };
+  const end = () => { drag.current = null; setHold(null); };
   const key = (e: React.KeyboardEvent) => {
     const s = H * 0.01, a = ({ ArrowLeft: [-s, 0], ArrowRight: [s, 0], ArrowUp: [0, -s], ArrowDown: [0, s] } as Record<string, number[]>)[e.key];
     if (!a) return;
     e.preventDefault();
-    setFace(clampFace(W, H, e.shiftKey ? { ...face, w: face.w + a[0], h: face.h + a[1] } : { ...face, x: face.x + a[0], y: face.y + a[1] }));
+    if (e.shiftKey) put(box, 0, 0, a[0] + a[1]); else put(box, a[0], a[1], 0);
   };
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
+  const out = box.x < -1 || box.y < -1 || box.x + box.w > W + 1;
   const rows: [string, string, boolean][] = [
     ["크기", q.size === "ok" ? "충분해요" : "작아서 흐릴 수 있어요", q.size === "ok"],
     ["밝기", q.light === "ok" ? "적당해요" : q.light === "dark" ? "너무 어두워요" : "너무 밝아요", q.light === "ok"],
     ["선명도", q.sharp === "ok" ? "또렷해요" : "흐릿해요", q.sharp === "ok"],
   ];
   return <div className="two">
-    <div className="pick" ref={area}>
-      <View2 src={photo.canvas} label="고른 사진" />
-      <div className={`face${face.y / W < 0.12 ? " low" : ""}`} tabIndex={0} role="group" aria-label="얼굴 상자. 화살표 키로 옮기고, 시프트와 화살표로 크기를 바꿉니다" onKeyDown={key}
-        style={{ left: pct(face.x, W), top: pct(face.y, H), width: pct(face.w, W), height: pct(face.h, H) }}
-        onPointerDown={(e) => { if (drag.current) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, f: face, grip: (e.target as HTMLElement).className === "grip", id: e.pointerId }; }}
+    <div className="pick" ref={area} style={{ aspectRatio: `${V.w} / ${V.h}`, width: `min(100%, var(--w-photo), ${((64 * V.w) / V.h).toFixed(2)}vh)`, background: fill }}>
+      <div className="shotpic" style={{ left: pct(-V.x, V.w), top: pct(-V.y, V.h), width: pct(W, V.w), height: pct(H, V.h) }}><View2 src={photo.canvas} label="고른 사진" /></div>
+      <div className="face" tabIndex={0} role="group" aria-label="자를 영역. 화살표 키로 옮기고, 시프트와 화살표로 크기를 바꿉니다" onKeyDown={key}
+        style={{ left: pct(box.x - V.x, V.w), top: pct(box.y - V.y, V.h), width: pct(box.w, V.w), height: pct(box.h, V.h) }}
+        onPointerDown={(e) => { if (drag.current) return; e.currentTarget.setPointerCapture(e.pointerId); setHold(V); drag.current = { x: e.clientX, y: e.clientY, f: box, grip: (e.target as HTMLElement).className === "grip", id: e.pointerId }; }}
         onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
-        <span>머리 끝부터 턱까지</span><i className="grip" />
+        <span>이대로 잘려요</span><i className="grip" />
       </div>
     </div>
     <div>
-      <h1>{found ? "얼굴을 찾았어요" : "얼굴에 상자를 맞춰 주세요"}</h1>
-      <p className="sub">{found ? "위치가 다르면 상자를 끌어 옮기고, 파란 점으로 크기를 바꾸세요." : "얼굴을 자동으로 찾지 못했어요. 상자를 끌어 머리 끝부터 턱까지 맞춰 주세요."}</p>
+      <h1>{found ? "자를 부분을 확인해 주세요" : "얼굴이 들어오게 맞춰 주세요"}</h1>
+      <p className="sub">{found ? "상자 안이 그대로 사진이 됩니다." : "얼굴을 자동으로 찾지 못했어요."} 상자를 끌어 옮기고, 파란 점으로 크기를 바꾸세요.{out && " 사진 밖은 배경색으로 채워요."}</p>
+      <div className="opts" style={{ marginBottom: 12 }}>{(Object.keys(PRESETS) as PresetKey[]).map((k) => <button key={k} aria-pressed={k === preset} onClick={() => setPreset(k)}>{PRESETS[k].name}<small>{PRESETS[k].note}</small></button>)}</div>
       <div className="row" style={{ marginBottom: 14 }}><button className="btn s" onClick={turn}>90도 돌리기</button><button className="btn s" onClick={reset}>상자 처음으로</button></div>
       <div className="card"><h2>사진 상태</h2><ul className="list chk">{rows.map(([n, t, ok]) => <li key={n} className={ok ? "" : "bad"}>{n}<b>{t}</b></li>)}</ul></div>
       <div className="row"><button className="btn w" onClick={choose}>{shot ? "다시 찍기" : "다른 사진"}</button><button className="btn" onClick={next}>다음</button></div>
@@ -261,9 +286,9 @@ const fitNote = (o: { fit: string; small: boolean }, cp: Look["cp"]) => o.fit ==
 
 type Tab = "mood" | "my" | "fix" | "size";
 const TABS: [Tab, string][] = [["mood", "분위기"], ["my", "직접 연출"], ["fix", "보정"], ["size", "규격"]];
-type EditProps = { scene: Scene; look: Look; setLook(f: (l: Look) => Look): void; preset: PresetKey; setPreset(k: PresetKey): void; cuts: Cut[]; addCut(i: number, f: File): void; dropCut(i: number): void; mine: Mine[]; keepMine(m: Mine[]): void; say(m: string): void; prev(): void; next(): void };
+type EditProps = { scene: Scene; fit: Fit; look: Look; setLook(f: (l: Look) => Look): void; preset: PresetKey; setPreset(k: PresetKey): void; cuts: Cut[]; addCut(i: number, f: File): void; dropCut(i: number): void; mine: Mine[]; keepMine(m: Mine[]): void; say(m: string): void; prev(): void; next(): void };
 
-function Edit({ scene, look, setLook, preset, setPreset, cuts, addCut, dropCut, mine, keepMine, say, prev, next }: EditProps) {
+function Edit({ scene, fit, look, setLook, preset, setPreset, cuts, addCut, dropCut, mine, keepMine, say, prev, next }: EditProps) {
   const [tab, setTab] = useState<Tab>("mood");
   const [brush, setBrush] = useState(false);
   const [rev, setRev] = useState(0); // 경계를 다듬으면 올라간다
@@ -275,7 +300,7 @@ function Edit({ scene, look, setLook, preset, setPreset, cuts, addCut, dropCut, 
   useEffect(() => {
     if (brush) return;
     const id = requestAnimationFrame(() => {
-      if (!zoom) { const o = output(scene, tab === "size" ? look : { ...look, lay: "one" }, preset, held, cuts); setOut(o.c); setNote(fitNote(o, look.cp)); return; }
+      if (!zoom) { const o = output(scene, tab === "size" ? look : { ...look, lay: "one" }, preset, held, cuts); setOut(o.c); setNote(fitNote(o.fit === "none" ? { ...o, fit } : o, look.cp)); return; }
       const b = zoomBox(scene), k = Math.min(2, 760 / b.h), c = compose(scene, look, b, b.w * k, b.h * k, held);
       if (marks && !held) drawMarks(c, look, b.x, b.y, k);
       setOut(c);
@@ -350,14 +375,14 @@ function drawMarks(c: HTMLCanvasElement, l: Look, x: number, y: number, k: numbe
 
 function Moods({ scene, look, rev, mine, pick, pickMine, keep }: { scene: Scene; look: Look; rev: number; mine: Mine[]; pick(m: MoodKey): void; pickMine(i: number): void; keep(): void }) {
   const [pics, setPics] = useState<HTMLCanvasElement[]>([]);
-  const { fix, off, spots, amt } = look;
+  const { fix, off, spots, amt, crop } = look;
   useEffect(() => {
     const id = setTimeout(() => {
-      const base: Look = { ...LOOK, fix, off, spots, amt };
+      const base: Look = { ...LOOK, fix, off, spots, amt, crop };
       setPics([...(Object.keys(MOODS) as MoodKey[]).map((m) => thumb(scene, { ...base, bg: moodBg(m) }, 132)), thumb(scene, { ...base, keepBg: true }, 132), ...mine.map((m) => thumb(scene, { ...base, bg: m.bg, dir: m.dir, fix: { ...fix, face: m.face } }, 132))]);
     }, 30);
     return () => clearTimeout(id);
-  }, [scene, fix, off, spots, amt, rev, mine]);
+  }, [scene, fix, off, spots, amt, crop, rev, mine]);
   const pic = (i: number, c: string) => <i style={{ background: c }}>{pics[i] && <View2 src={pics[i]} label="" />}</i>;
   return <div className="opts n4 moods">
     {(Object.keys(MOODS) as MoodKey[]).map((m, i) => <button key={m} aria-pressed={!look.keepBg && look.mood === m} onClick={() => pick(m)}>{pic(i, MOODS[m].c)}{MOODS[m].name}</button>)}
@@ -474,9 +499,9 @@ function Compare({ a, b }: { a: HTMLCanvasElement; b: HTMLCanvasElement }) {
   return <div className="cmp"><canvas ref={ref} role="img" aria-label="전후 비교" /><input type="range" min={0} max={100} value={v} aria-label="전후 비교 위치" onChange={(e) => setV(+e.target.value)} /><span>전</span><span>후</span></div>;
 }
 
-function Result({ scene, look, cuts, name, preset, back, fresh, say, fail }: { scene: Scene; look: Look; cuts: Cut[]; name: string; preset: PresetKey; back(): void; fresh(): void; say(m: string): void; fail(m: string): void }) {
+function Result({ scene, fit, look, cuts, name, preset, back, fresh, say, fail }: { scene: Scene; fit: Fit; look: Look; cuts: Cut[]; name: string; preset: PresetKey; back(): void; fresh(): void; say(m: string): void; fail(m: string): void }) {
   const [res] = useState(() => ({ o: output(scene, look, preset, false, cuts), a: output(scene, look, preset, true, cuts).c }));
-  const { o, a } = res, { c: out } = o, p = PRESETS[preset], note = fitNote(o, look.cp);
+  const { o, a } = res, { c: out } = o, p = PRESETS[preset], note = fitNote(o.fit === "none" ? { ...o, fit } : o, look.cp);
   const [fmt, setFmt] = useState<Fmt>("image/jpeg");
   const [file, setFile] = useState<File | null>(null);
   const [share, setShare] = useState(false);

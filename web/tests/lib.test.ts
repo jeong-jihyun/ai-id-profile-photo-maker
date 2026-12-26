@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { COMP, frame, cropBox, PRESETS, startFace, clampFace, turnFace, type PresetKey } from "../lib/crop.ts";
+import { COMP, faceFrom, frame, cropBox, PRESETS, startFace, clampFace, turnFace, type PresetKey } from "../lib/crop.ts";
 import { checkPixels } from "../lib/quality.ts";
 import { setDpi } from "../lib/dpi.ts";
 
@@ -112,4 +112,16 @@ test("구도를 어떻게 바꿔도 비율이 맞고, 잘린 몸이나 사진 �
 test("기본 구도는 얼굴을 정한 크기로 가운데 둔다", () => {
   const face = { x: 850, y: 700, w: 300, h: 380 }, p = PRESETS.r34, { box, fit } = frame(2000, 2600, face, p, COMP, true, 2600);
   assert.equal(fit, "none"); assert.ok(Math.abs(face.h / box.h - p.head) < 0.001); assert.ok(Math.abs(box.x + box.w / 2 - 1000) < 0.5);
+});
+test("상자로 잡은 영역은 조금도 바뀌지 않고 그대로 잘린다", () => {
+  const face = { x: 350, y: 300, w: 300, h: 380 };
+  for (const p of Object.values(PRESETS)) for (const [x, y, h] of [[10, 40, 700], [200, 250, 560], [90, 600, 690], [0, 0, 900]]) {
+    const base = { x, y, h, w: (h * p.w) / p.h }; if (x + base.w > 1000) continue;
+    const { box, fit } = frame(1000, 1300, face, p, COMP, false, 0, base);
+    assert.equal(fit, "none"); for (const k of ["x", "y", "w", "h"] as const) assert.ok(Math.abs(box[k] - base[k]) < 1e-6, `${k} ${box[k]} ${base[k]}`);
+  }
+});
+test("자를 영역에서 짐작한 얼굴로 다시 계산해도 같은 영역이 나온다", () => {
+  const p = PRESETS.r34, b = { x: 200, y: 200, w: 600, h: 800 }, { box } = frame(1000, 1300, faceFrom(b, p.head), p, COMP, false, 0);
+  assert.ok(Math.abs(box.x - b.x) < 0.01 && Math.abs(box.y - b.y) < 0.01 && Math.abs(box.h - b.h) < 0.01);
 });

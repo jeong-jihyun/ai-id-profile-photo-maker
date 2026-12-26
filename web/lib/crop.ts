@@ -52,14 +52,16 @@ export const COMP: Comp = { zoom: 100, y: 0, rot: 0 };
 
 /** 구도를 적용한 자를 영역. 그림은 얼굴 가운데를 축으로 rot만큼 돌려 그린다.
  *  sideY: 몸이 사진 좌우 끝에 닿기 시작하는 높이. 그 아래에서 사진 밖을 비추면 잘린 팔이 보이므로 안으로 밀거나 줄인다.
+ *  base: 사용자가 상자로 잡은 영역. 있으면 머리 비율로 계산하지 않고 그 영역에서 시작한다(구도가 처음 값이면 그대로 잘린다).
  *  openTop=false(원래 배경)이면 네 모서리가 모두 사진 안에 있어야 한다. */
-export function frame(W: number, H: number, face: Box, p: { w: number; h: number; head: number }, cp: Comp, openTop: boolean, sideY: number): { box: Box; fit: Fit } {
+export function frame(W: number, H: number, face: Box, p: { w: number; h: number; head: number }, cp: Comp, openTop: boolean, sideY: number, base?: Box | null): { box: Box; fit: Fit } {
   const ratio = p.w / p.h, a = (-cp.rot * Math.PI) / 180, cos = Math.cos(a), sin = Math.sin(a);
   const fx = face.x + face.w / 2, fy = face.y + face.h / 2, side = openTop ? sideY : -Infinity;
-  const h0 = face.h / p.head / (cp.zoom / 100);
+  const h0 = (base ? base.h : face.h / p.head) / (cp.zoom / 100);
+  const u = base ? 0.5 + (fx - base.x - base.w / 2) / (base.h * ratio) : 0.5, v = base ? (fy - base.y) / base.h : 0.42;
   let h = h0;
   for (let n = 0; n < 160; n++, h *= 0.985) {
-    const w = h * ratio, x0 = fx - w / 2, y0 = fy + h * 0.08 - h / 2 - (cp.y / 100) * h;
+    const w = h * ratio, x0 = fx - w * u, y0 = fy - h * v - (cp.y / 100) * h;
     let x = x0, y = y0, bad = true;
     for (let t = 0; t < 8 && bad; t++) {
       let l = 0, r = 0, u = 0, d = 0;
@@ -80,3 +82,6 @@ export function frame(W: number, H: number, face: Box, p: { w: number; h: number
   }
   return cropBox(W, H, face, { ...p, name: "", note: "", file: "" }, openTop);
 }
+
+/** 자를 영역에서 거꾸로 짐작한 머리 상자. 얼굴을 자동으로 찾지 못했을 때 쓴다 */
+export const faceFrom = (b: Box, head: number): Box => { const h = b.h * head, w = h * 0.76; return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h * 0.42 - h / 2, w, h }; };
