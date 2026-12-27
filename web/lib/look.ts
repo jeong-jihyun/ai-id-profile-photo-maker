@@ -4,6 +4,7 @@ import { findFaces, matte, type Pt } from "./ai.ts";
 import { blobOf, canvasOf, makeCanvas, type Photo } from "./photo.ts";
 import { denoise } from "./noise.ts";
 import { unmix } from "./edge.ts";
+import { lipMask, paintLips, type Lip } from "./lips.ts";
 import { evenSkin, findSpots, heal, mapFace, underEyes, type FaceMap, type Spot } from "./retouch.ts";
 
 export type MoodKey = "pure" | "sky" | "lgray" | "dgray" | "greige" | "coral" | "rose";
@@ -41,7 +42,7 @@ export const LAYS: Record<Lay, { name: string; note: string }> = { one: { name: 
 /** 사용자가 저장한 연출 */
 export type Mine = { name: string; bg: Bg; dir: number; face: number };
 export const moodBg = (m: MoodKey): Bg => ({ c: MOODS[m].c, grad: Math.round(MOODS[m].grad * 100), glow: 0 });
-export type Look = { /** 기본 분위기 이름, "my"(직접 연출), "m0"부터는 저장한 연출 */ mood: string; bg: Bg; /** 빛 방향 -100(왼쪽)~100(오른쪽) */ dir: number; cp: Comp; lay: Lay; /** 사진 확인에서 상자로 잡은 영역(작업판 좌표) */ crop?: Box | null; keepBg: boolean; fix: Fix; off: Partial<Record<FixKey, boolean>>; spots: Spot[]; /** 보정 정도 0(원본)~100. 모든 보정값에 한꺼번에 곱한다 */ amt: number };
+export type Look = { /** 기본 분위기 이름, "my"(직접 연출), "m0"부터는 저장한 연출 */ mood: string; bg: Bg; /** 빛 방향 -100(왼쪽)~100(오른쪽) */ dir: number; cp: Comp; lay: Lay; /** 사진 확인에서 상자로 잡은 영역(작업판 좌표) */ crop?: Box | null; keepBg: boolean; fix: Fix; off: Partial<Record<FixKey, boolean>>; spots: Spot[]; /** 입술 색. 없으면 바르지 않음. 보정 정도와 따로 움직인다 */ lip?: Lip | null; /** 보정 정도 0(원본)~100. 모든 보정값에 한꺼번에 곱한다 */ amt: number };
 export const AMT = 50;
 export const on = (l: Look, k: FixKey) => (l.off[k] ? NONE[k] : NONE[k] + ((l.fix[k] - NONE[k]) * l.amt) / 100);
 
@@ -195,19 +196,31 @@ function paintBg(g: CanvasRenderingContext2D, w: number, h: number, b: Bg, fx: n
 }
 
 /** 작업판의 b 영역을 w×h 그림으로 만든다. rot: 얼굴 가운데를 축으로 돌리는 각도. before면 손대지 않은 원본 */
+const lipCache = new WeakMap<Scene, HTMLCanvasElement | null>();
+/** 작업판 크기의 입술 마스크. 한 번만 만든다 */
+function lipsOf(s: Scene) {
+  if (!lipCache.has(s)) {
+    const { width: w, height: h } = s.fg, r = s.lm && lipMask(s.fg.getContext("2d")!.getImageData(0, 0, w, h).data, w, h, s.lm); let c: HTMLCanvasElement | null = null;
+    if (r) { const t = makeCanvas(w, h), im = t.g.createImageData(r.a.w, r.a.h); for (let i = 0; i < r.m.length; i++) im.data[i * 4 + 3] = r.m[i] * 255; t.g.putImageData(im, r.a.x, r.a.y); c = t.c; }
+    lipCache.set(s, c);
+  }
+  return lipCache.get(s)!;
+}
 export function compose(s: Scene, l: Look, b: Box, w: number, h: number, before = false, rot = 0): HTMLCanvasElement {
   const { c, g } = makeCanvas(w, h), k = c.width / b.w, f = s.face, ax = (f.x + f.w / 2 - b.x) * k, ay = (f.y + f.h / 2 - b.y) * k;
   const put = (t: CanvasRenderingContext2D, i: CanvasImageSource) => { t.save(); t.translate(ax, ay); t.rotate((rot * Math.PI) / 180); t.translate(-ax, -ay); t.drawImage(i, -b.x * k, -b.y * k, s.raw.width * k, s.raw.height * k); t.restore(); };
   const fy = ay + f.h * 0.1 * k, fr = (f.h / 2) * k, lum = s.map?.lum ?? 165;
   const person = () => { const p = makeCanvas(w, h); put(p.g, s.mask); p.g.globalCompositeOperation = "source-in"; put(p.g, skinDone(s, l)); p.g.globalCompositeOperation = "source-over"; return p; };
+  // 얼굴 밝기를 맞춘 뒤에 입혀야 고른 색이 그대로 나온다
+  const lips = (t: CanvasRenderingContext2D) => { const m = l.lip?.v ? lipsOf(s) : null; if (!m) return; const q = makeCanvas(w, h); put(q.g, m); const im = t.getImageData(0, 0, c.width, c.height); paintLips(im.data, q.g.getImageData(0, 0, c.width, c.height).data, l.lip!); t.putImageData(im, 0, 0); };
   if (before || l.keepBg) {
     g.fillStyle = "#d8d2c8"; g.fillRect(0, 0, w, h); put(g, s.raw);
     // 테두리 색을 고친 사람 그림은 마스크로 오려서 얹어야 머리카락 둘레가 번지지 않는다
-    if (!before) { g.drawImage(person().c, 0, 0); tone(g, c.width, c.height, l, lum, ax, fy, fr); sharpen(g, c.width, c.height, on(l, "sh") / 100); }
+    if (!before) { g.drawImage(person().c, 0, 0); tone(g, c.width, c.height, l, lum, ax, fy, fr); lips(g); sharpen(g, c.width, c.height, on(l, "sh") / 100); }
     return c;
   }
   const p = person();
-  tone(p.g, c.width, c.height, l, lum, ax, fy, fr);
+  tone(p.g, c.width, c.height, l, lum, ax, fy, fr); lips(p.g);
   paintBg(g, c.width, c.height, l.bg, ax, ay, fr); g.drawImage(p.c, 0, 0);
   sharpen(g, c.width, c.height, on(l, "sh") / 100);
   return c;

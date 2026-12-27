@@ -8,6 +8,7 @@ import { layout, PAPERS, type PaperKey } from "@/lib/print";
 import { clearWorks, dropWork, listWorks, MAX_WORKS, putWork, type Work } from "@/lib/works";
 import { snapSpot, type Spot } from "@/lib/retouch";
 import { blobOf, fitFile, loadPhoto, makeCanvas, PhotoError, toFile, turn, type Photo } from "@/lib/photo";
+import { LIP_V, LIPS } from "@/lib/lips";
 import { lookBehind } from "@/lib/quality";
 
 type View = "home" | "camera" | "check" | "edit" | "result" | "print" | "works" | "help";
@@ -379,10 +380,10 @@ function Edit({ scene, fit, look, setLook, preset, setPreset, cuts, addCut, drop
   // 보정에서 한 일을 하나씩 취소한다
   type Step = Pick<Look, "spots" | "fix" | "off" | "amt">;
   const [past, setPast] = useState<Step[]>([]);
-  const mark = () => setPast((p) => [...p.slice(-19), { spots: look.spots, fix: look.fix, off: look.off, amt: look.amt }]);
+  const mark = () => setPast((p) => [...p.slice(-19), { spots: look.spots, fix: look.fix, off: look.off, amt: look.amt, lip: look.lip }]);
   const undo = () => { const p = past[past.length - 1]; if (!p) return; setLook((l) => ({ ...l, ...p })); setPast((q) => q.slice(0, -1)); say("한 번 취소했어요"); };
-  const fresh = () => { mark(); setLook((l) => ({ ...l, spots: scene.spots, fix: { ...QUICK.nat.fix }, off: {}, amt: AMT })); say("보정을 처음으로 되돌렸어요"); };
-  const clean = look.amt === AMT && !Object.values(look.off).some(Boolean) && JSON.stringify([look.fix, look.spots]) === JSON.stringify([QUICK.nat.fix, scene.spots]);
+  const fresh = () => { mark(); setLook((l) => ({ ...l, spots: scene.spots, fix: { ...QUICK.nat.fix }, off: {}, amt: AMT, lip: null })); say("보정을 처음으로 되돌렸어요"); };
+  const clean = !look.lip && look.amt === AMT && !Object.values(look.off).some(Boolean) && JSON.stringify([look.fix, look.spots]) === JSON.stringify([QUICK.nat.fix, scene.spots]);
 
   const tap = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!zoom || !scene.map) return;
@@ -423,6 +424,7 @@ function Edit({ scene, fit, look, setLook, preset, setPreset, cuts, addCut, drop
         <p className="sm">{scene.map ? <>사진에서 <b>파란 원은 지운 곳, 자몽색 원은 남긴 곳</b>이에요. 원을 누르면 바뀌고, 다른 곳을 누르면 그 자리도 지웁니다.</> : "얼굴을 찾지 못해 잡티와 다크서클은 고칠 수 없어요. 밝기와 색은 바꿀 수 있어요."}</p>
         <div className="row" style={{ marginBottom: 12 }}><button className="btn s hold" {...hold}>누르는 동안 원본</button><button className="btn s" onClick={() => setMarks(!marks)}>{marks ? "표시 숨기기" : "표시 보이기"}</button></div>
         <div className="row" style={{ marginBottom: 12 }}><button className="btn s" disabled={!past.length} onClick={undo}>한 번 취소</button><button className="btn s" disabled={clean} onClick={fresh}>보정 처음으로</button></div>
+        {scene.lm && <Lips look={look} setLook={setLook} mark={mark} />}
         <details className="card more"><summary>세밀 조정<small>그대로 두어도 괜찮아요</small></summary><p className="sm">하나씩 끄거나 세기를 바꿀 수 있어요. 실제 적용은 위의 보정 정도에 맞춰져요.</p><Fixes look={look} setLook={setLook} face={!!scene.map} /></details>
       </>}
       {tab === "my" && <Direct look={look} setLook={setLook} mine={mine} keepMine={keepMine} say={say} brush={() => setBrush(true)} locked={scene.noMatte} />}
@@ -534,6 +536,19 @@ function Slot({ n, full, add, drop }: { n: number; full: boolean; add(f: File): 
   const ref = useRef<HTMLInputElement>(null);
   return <><input ref={ref} className="file" type="file" tabIndex={-1} aria-label={`${n}번째 사진 파일`} accept="image/*,.heic,.heif" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) add(f); }} />
     <button className="btn s" onClick={() => (full ? drop() : ref.current?.click())}>{n}번째 {full ? "비우기" : "사진 넣기"}</button></>;
+}
+
+/** 입술 색 고르기. 처음에는 바르지 않은 상태다 */
+function Lips({ look, setLook, mark }: { look: Look; setLook(f: (l: Look) => Look): void; mark(): void }) {
+  const lip = look.lip, own = !!lip && !LIPS.some((q) => q.c === lip.c), pick = (c: string) => setLook((l) => ({ ...l, lip: { c, v: l.lip?.v || LIP_V } }));
+  return <div className="card"><h2>입술 색</h2>
+    <div className="opts n4 lips">
+      <button aria-pressed={!lip} onClick={() => { mark(); setLook((l) => ({ ...l, lip: null })); }}><i className="none" />안 바름</button>
+      {LIPS.map((q) => <button key={q.c} aria-pressed={lip?.c === q.c} onClick={() => { if (lip?.c !== q.c) mark(); pick(q.c); }}><i style={{ background: q.c }} />{q.name}</button>)}
+      <label data-on={own || undefined}><i className="any" style={own ? { background: lip!.c } : undefined} />직접<input type="color" aria-label="원하는 입술 색 고르기" onClick={mark} value={lip?.c ?? LIPS[1].c} onChange={(e) => pick(e.target.value)} /></label>
+    </div>
+    {lip && <Slide name="진하기" v={lip.v} min={10} max={100} unit="%" set={(v) => setLook((l) => (l.lip ? { ...l, lip: { ...l.lip, v } } : l))} />}
+    <p className="sm" style={{ margin: "10px 0 0" }}>입술 모양은 바꾸지 않고 색만 입혀요.</p></div>;
 }
 
 function Fixes({ look, setLook, face }: { look: Look; setLook(f: (l: Look) => Look): void; face: boolean }) {
@@ -724,14 +739,14 @@ function Works({ open, choose, say }: { open(w: Work): void; choose(): void; say
 function Help({ camera }: { camera(): void }) {
   return <><h1>만화로 보는 사용법</h1><Comic camera={camera} /><h1 className="ask">궁금한 점</h1><div className="two">
     <div>
-      <details className="card more"><summary>지금 되는 것</summary><p>배경 지우기와 분위기 배경 7종, 얼굴 화사하게, 잡티·흉터·다크서클 정리, 배경·조명·구도 직접 연출, 세 컷과 흰 테두리, 안내선 촬영, 규격과 용량에 맞춰 저장하기, 인화지(4×6·5×7·A4) 배치, 내 작업 보관이 됩니다.</p></details>
+      <details className="card more"><summary>지금 되는 것</summary><p>배경 지우기와 분위기 배경 7종, 얼굴 화사하게, 잡티·흉터·다크서클 정리, 입술 색 입히기, 배경·조명·구도 직접 연출, 세 컷과 흰 테두리, 안내선 촬영, 규격과 용량에 맞춰 저장하기, 인화지(4×6·5×7·A4) 배치, 내 작업 보관이 됩니다.</p></details>
       <details className="card more"><summary>홈 화면에 두고 쓰기</summary><p>안드로이드 크롬은 첫 화면의 ‘설치’나 오른쪽 위 메뉴의 ‘홈 화면에 추가’를, 아이폰 사파리는 공유 단추의 ‘홈 화면에 추가’를 누르세요. 사진을 한 번 꾸민 뒤에는 인터넷이 끊겨도 쓸 수 있습니다.</p></details>
       <details className="card more"><summary>카메라가 안 켜져요</summary><p>주소창 옆 자물쇠(또는 설정) 표시를 눌러 카메라를 허용으로 바꾸고 새로고침하세요. 그래도 안 되면 촬영 화면의 ‘폰 카메라로 찍기’를 누르세요.</p></details>
       <details className="card more"><summary>저장한 사진이 안 보여요</summary><p>안드로이드는 내 파일의 다운로드 폴더에, 아이폰은 파일 앱의 다운로드에 들어갑니다. 사진첩에 넣으려면 ‘사진첩·다른 앱으로 보내기’를 누르세요.</p></details>
     </div>
     <div>
       <details className="card more"><summary>내 사진은 어디로 가나요</summary><p>어디로도 가지 않습니다. 얼굴 찾기, 배경 지우기, 보정을 모두 이 기기의 브라우저에서 처리합니다. 저장할 때 ‘내 작업에도 보관’을 켜 두면 이 기기의 브라우저에 남고, 내 작업에서 언제든 지울 수 있습니다. 꺼 두면 창을 닫을 때 사라집니다. 처음 한 번 AI 파일을 내려받을 뿐, 사진을 보내지는 않습니다.</p></details>
-      <details className="card more"><summary>하지 않는 것</summary><p>얼굴형, 눈 크기, 옷은 바꾸지 않습니다. 새 얼굴을 만들어 내지도 않습니다. 점은 본인의 특징이라 자동으로 지우지 않고 남겨 둡니다.</p></details>
+      <details className="card more"><summary>하지 않는 것</summary><p>얼굴형, 눈 크기, 입술 모양, 옷은 바꾸지 않습니다. 입술 색은 직접 고른 때만 입힙니다. 새 얼굴을 만들어 내지도 않습니다. 점은 본인의 특징이라 자동으로 지우지 않고 남겨 둡니다.</p></details>
       <details className="card more"><summary>여권 사진으로 써도 되나요</summary><p>안 됩니다. 이 앱은 여권·신분증 규격을 확인해 주지 않습니다. 3.5×4.5도 연습용입니다.</p></details>
     </div>
   </div></>;

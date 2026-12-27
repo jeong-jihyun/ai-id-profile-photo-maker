@@ -227,3 +227,16 @@ test("머리 뒤가 어둡거나 복잡하면 알려 주고, 서서히 밝아지
   const f = { x: 45, y: 43, rx: 18, ry: 23.5 }, pic = (g: (x: number, y: number) => number) => { const d = new Uint8ClampedArray(90 * 120 * 4); for (let y = 0; y < 120; y++) for (let x = 0; x < 90; x++) d.fill(g(x, y), (y * 90 + x) * 4, (y * 90 + x) * 4 + 4); return lookBehind(d, 90, 120, f); };
   assert.equal(pic((x) => 170 + x * 0.6).behind, "ok"); assert.equal(pic(() => 50).behind, "dark"); assert.equal(pic((x) => (((x / 9) | 0) % 2 ? 210 : 90)).behind, "busy"); assert.equal(pic((x, y) => (x < 13 && y > 20 && y < 70 ? 25 : 200)).behind, "side"); assert.ok(pic(() => 50).face < 80);
 });
+
+import { lipMask, paintLips } from "../lib/lips.ts";
+test("입술 색은 입술에만 입고, 치아와 피부는 그대로다", () => {
+  const w = 300, h = 300, d = new Uint8ClampedArray(w * h * 4), at = (x: number, y: number) => (y * w + x) * 4;
+  const lm = Array.from({ length: 478 }, () => ({ x: 150, y: 150 })), ring = (ids: number[], rx: number, ry: number) => ids.forEach((id, i) => { const t = Math.PI + (i / ids.length) * 2 * Math.PI; lm[id] = { x: 150 + Math.cos(t) * rx, y: 200 + Math.sin(t) * ry }; });
+  ring([61, 185, 40, 39, 37, 0, 267, 269, 270, 409, 291, 375, 321, 405, 314, 17, 84, 181, 91, 146], 40, 20); ring([78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95], 26, 8);
+  lm[234] = { x: 50, y: 150 }; lm[454] = { x: 250, y: 150 };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = Math.hypot((x - 150) / 40, (y - 200) / 20) < 1, n = Math.hypot((x - 150) / 26, (y - 200) / 8) < 1; d.set([...(n ? [235, 230, 225] : o ? [190, 110, 110] : [220, 180, 160]), 255], at(x, y)); }
+  const r = lipMask(d, w, h, lm)!, m = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < r.a.h; y++) for (let x = 0; x < r.a.w; x++) m[at(x + r.a.x, y + r.a.y) + 3] = r.m[y * r.a.w + x] * 255;
+  const k = Uint8ClampedArray.from(d); paintLips(d, m, { c: "#b0222e", v: 100 }); const px = (a: Uint8ClampedArray, x: number, y: number) => [...a.slice(at(x, y), at(x, y) + 3)];
+  px(d, 150, 214).forEach((v, i) => assert.ok(Math.abs(v - [176, 34, 46][i]) < 14, `${px(d, 150, 214)}`));
+  assert.deepEqual(px(d, 150, 200), px(k, 150, 200)); assert.deepEqual(px(d, 150, 232), px(k, 150, 232)); assert.deepEqual(px(d, 100, 200), px(k, 100, 200));
+});
