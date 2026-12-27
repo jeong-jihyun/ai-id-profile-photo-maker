@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bigScale, clampFace, COMP, faceFrom, frame, levelAngle, presetOf, PRESETS, SIDE, sizeOk, spread, startFace, type Box, type Fit, type PresetKey } from "@/lib/crop";
 import { AMT, autoFace, compose, cropOf, FIXES, LAYS, moodBg, MOODS, NONE, on, output, pack, paint, prepare, QUICK, thumb, toPhoto, toScene, unpack, zoomBox, type Cut, type FixKey, type Lay, type Look, type Mine, type MoodKey, type Scene } from "@/lib/look";
 import Camera from "./camera";
+import Comic from "./comic";
 import { layout, PAPERS, type PaperKey } from "@/lib/print";
 import { clearWorks, dropWork, listWorks, MAX_WORKS, putWork, type Work } from "@/lib/works";
 import { snapSpot, type Spot } from "@/lib/retouch";
@@ -233,7 +234,7 @@ export default function Studio() {
       {error && <div className="warn" role="alert">{error}</div>}
       {view === "camera" && <Camera done={(b) => { setShot(true); void open(b, "촬영한 사진", "check", true); }} pick={choose} />}
       {view === "home" && <Home choose={choose} camera={() => go("camera")} install={install ? () => { void install.prompt(); void install.userChoice.finally(() => setInstall(null)); } : undefined} sample={(k) => void sample(k)} back={photo ? () => go("check") : undefined} />}
-      {view === "help" && <Help />}
+      {view === "help" && <Help camera={() => go("camera")} />}
       {view === "works" && <Works open={(w) => void reopen(w)} choose={choose} say={setMsg} />}
       {photo && NEEDS_PHOTO.includes(view) && <>
         <ol className="steps">{STEPS.map(([v, n]) => <li key={v} aria-current={v === (view === "print" ? "result" : view) ? "step" : undefined}>{n}</li>)}</ol>
@@ -250,16 +251,16 @@ export default function Studio() {
 }
 
 function Home({ choose, camera, sample, back, install }: { install?: () => void; choose(): void; camera(): void; sample(k: SampleKey): void; back?: () => void }) {
-  return <div className="two">
+  return <div className="two land">
     <div className="hero">
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <figure><img src="/sample-w.jpg" width={1086} height={1448} alt="예시: 방에서 찍은 상반신 사진" />찍은 사진</figure>
+      <img src="/sample-w-hero.jpg" width={900} height={1200} alt="예시: 배경을 하늘색으로 바꾸고 피부톤을 정리한 사진" />
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <figure><img src="/sample-w-after.jpg" width={354} height={472} alt="예시: 배경을 하늘색으로 바꾸고 얼굴을 화사하게 정리한 모습" />정리한 사진</figure>
+      <figure><img src="/sample-w-room.jpg" width={330} height={440} alt="예시: 방에서 찍은 상반신 사진" />찍은 사진</figure>
     </div>
-    <div>
+    <div className="sheet">
       <h1>내 얼굴 그대로,<br />사진관에서 찍은 듯이</h1>
-      <p className="sub">배경은 원하는 분위기로, 얼굴은 화사하게. 얼굴형과 눈 크기는 바꾸지 않아요.</p>
+      <p className="sub">배경과 피부톤만 정리하고 얼굴은 바꾸지 않아요.</p>
       <button className="btn" onClick={choose}>사진 고르기</button>
       <button className="btn w" onClick={camera}>안내선 보며 촬영하기</button>
       {back && <button className="btn s" onClick={back}>하던 사진 이어서 하기</button>}
@@ -716,19 +717,18 @@ function Works({ open, choose, say }: { open(w: Work): void; choose(): void; say
   </>;
 }
 
-function Help() {
-  return <><h1>도움말</h1><div className="two">
+function Help({ camera }: { camera(): void }) {
+  return <><h1>만화로 보는 사용법</h1><Comic camera={camera} /><h1 className="ask">궁금한 점</h1><div className="two">
     <div>
-      <div className="card"><h2>잘 나오는 사진</h2><p>밝은 곳에서 정면을 보고, 머리 위와 어깨 옆에 여유를 두고 찍으세요. 벽과 옷 색이 다르면 배경이 더 깔끔하게 지워집니다. 짧은 쪽이 600픽셀보다 큰 사진이 좋습니다.</p></div>
-      <div className="card"><h2>지금 되는 것</h2><p>배경 지우기와 분위기 배경 7종, 얼굴 화사하게, 잡티·흉터·다크서클 정리, 배경·조명·구도 직접 연출, 세 컷과 흰 테두리, 안내선 촬영, 규격과 용량에 맞춰 저장하기, 인화지(4×6·5×7·A4) 배치, 내 작업 보관이 됩니다.</p></div>
-      <div className="card"><h2>홈 화면에 두고 쓰기</h2><p>안드로이드 크롬은 첫 화면의 ‘설치’나 오른쪽 위 메뉴의 ‘홈 화면에 추가’를, 아이폰 사파리는 공유 단추의 ‘홈 화면에 추가’를 누르세요. 사진을 한 번 꾸민 뒤에는 인터넷이 끊겨도 쓸 수 있습니다.</p></div>
-      <div className="card"><h2>카메라가 안 켜져요</h2><p>주소창 옆 자물쇠(또는 설정) 표시를 눌러 카메라를 허용으로 바꾸고 새로고침하세요. 그래도 안 되면 촬영 화면의 ‘폰 카메라로 찍기’를 누르세요.</p></div>
-      <div className="card"><h2>저장한 사진이 안 보여요</h2><p>안드로이드는 내 파일의 다운로드 폴더에, 아이폰은 파일 앱의 다운로드에 들어갑니다. 사진첩에 넣으려면 ‘사진첩·다른 앱으로 보내기’를 누르세요.</p></div>
+      <details className="card more"><summary>지금 되는 것</summary><p>배경 지우기와 분위기 배경 7종, 얼굴 화사하게, 잡티·흉터·다크서클 정리, 배경·조명·구도 직접 연출, 세 컷과 흰 테두리, 안내선 촬영, 규격과 용량에 맞춰 저장하기, 인화지(4×6·5×7·A4) 배치, 내 작업 보관이 됩니다.</p></details>
+      <details className="card more"><summary>홈 화면에 두고 쓰기</summary><p>안드로이드 크롬은 첫 화면의 ‘설치’나 오른쪽 위 메뉴의 ‘홈 화면에 추가’를, 아이폰 사파리는 공유 단추의 ‘홈 화면에 추가’를 누르세요. 사진을 한 번 꾸민 뒤에는 인터넷이 끊겨도 쓸 수 있습니다.</p></details>
+      <details className="card more"><summary>카메라가 안 켜져요</summary><p>주소창 옆 자물쇠(또는 설정) 표시를 눌러 카메라를 허용으로 바꾸고 새로고침하세요. 그래도 안 되면 촬영 화면의 ‘폰 카메라로 찍기’를 누르세요.</p></details>
+      <details className="card more"><summary>저장한 사진이 안 보여요</summary><p>안드로이드는 내 파일의 다운로드 폴더에, 아이폰은 파일 앱의 다운로드에 들어갑니다. 사진첩에 넣으려면 ‘사진첩·다른 앱으로 보내기’를 누르세요.</p></details>
     </div>
     <div>
-      <div className="card"><h2>내 사진은 어디로 가나요</h2><p>어디로도 가지 않습니다. 얼굴 찾기, 배경 지우기, 보정을 모두 이 기기의 브라우저에서 처리합니다. 저장할 때 ‘내 작업에도 보관’을 켜 두면 이 기기의 브라우저에 남고, 내 작업에서 언제든 지울 수 있습니다. 꺼 두면 창을 닫을 때 사라집니다. 처음 한 번 AI 파일을 내려받을 뿐, 사진을 보내지는 않습니다.</p></div>
-      <div className="card"><h2>하지 않는 것</h2><p>얼굴형, 눈 크기, 옷은 바꾸지 않습니다. 새 얼굴을 만들어 내지도 않습니다. 점은 본인의 특징이라 자동으로 지우지 않고 남겨 둡니다.</p></div>
-      <div className="card"><h2>여권 사진으로 써도 되나요</h2><p>안 됩니다. 이 앱은 여권·신분증 규격을 확인해 주지 않습니다. 3.5×4.5도 연습용입니다.</p></div>
+      <details className="card more"><summary>내 사진은 어디로 가나요</summary><p>어디로도 가지 않습니다. 얼굴 찾기, 배경 지우기, 보정을 모두 이 기기의 브라우저에서 처리합니다. 저장할 때 ‘내 작업에도 보관’을 켜 두면 이 기기의 브라우저에 남고, 내 작업에서 언제든 지울 수 있습니다. 꺼 두면 창을 닫을 때 사라집니다. 처음 한 번 AI 파일을 내려받을 뿐, 사진을 보내지는 않습니다.</p></details>
+      <details className="card more"><summary>하지 않는 것</summary><p>얼굴형, 눈 크기, 옷은 바꾸지 않습니다. 새 얼굴을 만들어 내지도 않습니다. 점은 본인의 특징이라 자동으로 지우지 않고 남겨 둡니다.</p></details>
+      <details className="card more"><summary>여권 사진으로 써도 되나요</summary><p>안 됩니다. 이 앱은 여권·신분증 규격을 확인해 주지 않습니다. 3.5×4.5도 연습용입니다.</p></details>
     </div>
   </div></>;
 }

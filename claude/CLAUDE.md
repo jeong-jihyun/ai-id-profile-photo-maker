@@ -4,6 +4,6 @@
 - 사진은 기기 밖으로 보내지 않는다. 외부 AI·서버 업로드 금지, 유료 서비스 금지.
 - 실제 사람 사진을 저장소에 넣지 않는다. 사용자가 준 참고 사진도 넣지 않는다. 예시는 AI로 만든 가상 인물만 쓰고, 화면에 그렇게 표시한다(`web/public/sample-w.jpg`, `sample-m.jpg`). (2026-12-26 사용자 결정)
 - 아직 안 되는 기능을 되는 것처럼 쓰지 않는다('준비 중'으로 표시).
-- 디자인은 `docs/프로토타입_v3.html`과 `web/app/globals.css`의 색·모양만 쓴다.
+- 디자인은 `docs/디자인_시안3.png`(2026-12-27 사용자 선택)와 `web/app/globals.css`의 색·모양만 쓴다. 도움말 만화는 직접 그린 그림만 쓴다.
 - 단계마다 `stage-N` 브랜치 배포 → 사용자 승인 → main. 승인 없이 다음 단계로 가지 않는다. 진행 상황은 `docs/인수인계.md`.
 - 시험: 파이썬 `python -m pytest -q`(12개), 웹 `cd web && npm test && npm run build && npm run check:layout`. 확인 못 한 것은 README에 정직하게 적는다.
