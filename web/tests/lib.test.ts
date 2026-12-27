@@ -198,3 +198,32 @@ test("색 점은 줄이고 윤곽은 지키며, 깨끗한 사진은 그대로 �
   const before = err(d); assert.ok(denoise({ data: d, w, h }, mask)); assert.ok(err(d) < before * 0.45, `${before} → ${err(d)}`);
   let L = 0, R = 0; for (let y = 20; y < 140; y++) { L += d[(y * w + 76) * 4]; R += d[(y * w + 83) * 4]; } assert.ok((R - L) / 120 > 85, `윤곽 ${(R - L) / 120}`);
 });
+
+import { unmix } from "../lib/edge.ts";
+import { lookBehind } from "../lib/quality.ts";
+/** 머리(원)와 얼굴(가운데 살색)이 있는 그림. hole: 머리 위쪽에 남은 벽, strand: 놓친 머리카락 한 올 */
+function headPic(wall: number[], hair = [45, 38, 35]) {
+  const w = 300, h = 300, d = new Uint8ClampedArray(w * h * 4), a = new Uint8ClampedArray(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, r = Math.hypot(x - 150, y - 160), notch = Math.abs(x - 150) < 6 && y < 78, strand = Math.abs(x - 90) < 1 && y > 60 && y < 110, head = r < 100;
+    const c = head && !notch ? (Math.hypot((x - 150) / 50, (y - 175) / 62) < 1 ? [215, 175, 155] : hair) : strand ? hair : wall;
+    for (let k = 0; k < 3; k++) d[i * 4 + k] = c[k]; d[i * 4 + 3] = 255; a[i] = head ? 255 : 0;
+  }
+  return { im: { data: d, w, h }, a, at: (x: number, y: number) => y * w + x };
+}
+const oval = { x: 150, y: 175, rx: 50, ry: 62 };
+test("머리 사이에 남은 벽은 지우고, 놓친 머리카락은 살리고, 얼굴은 건드리지 않는다", () => {
+  const { im, a, at } = headPic([225, 222, 216]), face = im.data.slice(at(150, 175) * 4, at(150, 175) * 4 + 3); unmix(im, a, oval, 100);
+  assert.ok(a[at(150, 64)] < 40, `남은 벽 ${a[at(150, 64)]}`); assert.ok(a[at(90, 85)] > 120, `머리카락 ${a[at(90, 85)]}`); assert.ok(im.data[at(90, 85) * 4] < 90);
+  assert.equal(a[at(150, 175)], 255); assert.deepEqual(im.data.slice(at(150, 175) * 4, at(150, 175) * 4 + 3), face); assert.equal(a[at(190, 100)], 255);
+});
+test("얼룩진 벽과 잡음이 있어도 몸 안쪽에 구멍이 나지 않는다", () => {
+  const { im, a, at } = headPic([200, 196, 188]); let s = 5; for (let i = 0; i < im.data.length; i++) if (i % 4 !== 3) { s = (s * 16807) % 2147483647; im.data[i] += (s / 2147483647 - 0.5) * 12; }
+  unmix(im, a, oval, 100); for (let y = 100; y < 220; y++) for (let x = 100; x < 200; x++) { assert.equal(a[at(x, y)], 255, `${x},${y}`); assert.ok(im.data[at(x, y) * 4] < 240); }
+});
+test("벽이 어두우면 사람을 지우지 않는다", () => { const { im, a } = headPic([60, 50, 45]), k = Uint8ClampedArray.from(a); unmix(im, a, oval, 100); assert.deepEqual(a, k); });
+test("다시 열 때는 마스크를 그대로 둔다", () => { const { im, a } = headPic([225, 222, 216]), k = Uint8ClampedArray.from(a); unmix(im, a, oval, 100, true); assert.deepEqual(a, k); });
+test("머리 뒤가 어둡거나 복잡하면 알려 주고, 서서히 밝아지는 벽은 괜찮다", () => {
+  const f = { x: 45, y: 43, rx: 18, ry: 23.5 }, pic = (g: (x: number, y: number) => number) => { const d = new Uint8ClampedArray(90 * 120 * 4); for (let y = 0; y < 120; y++) for (let x = 0; x < 90; x++) d.fill(g(x, y), (y * 90 + x) * 4, (y * 90 + x) * 4 + 4); return lookBehind(d, 90, 120, f); };
+  assert.equal(pic((x) => 170 + x * 0.6).behind, "ok"); assert.equal(pic(() => 50).behind, "dark"); assert.equal(pic((x) => (((x / 9) | 0) % 2 ? 210 : 90)).behind, "busy"); assert.equal(pic((x, y) => (x < 13 && y > 20 && y < 70 ? 25 : 200)).behind, "side"); assert.ok(pic(() => 50).face < 80);
+});

@@ -3,7 +3,8 @@ import { COMP, frame, levelAngle, presetOf, PRESETS, type Box, type Comp, type F
 import { findFaces, matte, type Pt } from "./ai.ts";
 import { blobOf, canvasOf, makeCanvas, type Photo } from "./photo.ts";
 import { denoise } from "./noise.ts";
-import { cleanEdges, evenSkin, findSpots, heal, mapFace, underEyes, type FaceMap, type Spot } from "./retouch.ts";
+import { unmix } from "./edge.ts";
+import { evenSkin, findSpots, heal, mapFace, underEyes, type FaceMap, type Spot } from "./retouch.ts";
 
 export type MoodKey = "pure" | "sky" | "lgray" | "dgray" | "greige" | "coral" | "rose";
 /** 색은 참고 사진에서 잰 값. grad: 아래로 갈수록 흰색을 섞는 정도, face: 얼굴 화사함 */
@@ -63,10 +64,12 @@ function headBox(l: Pt[], W: number, H: number, crown?: number): Box {
 }
 
 /** 원본과 배경 마스크로 테두리를 정리한 사람 그림, 피부 지도, 몸이 사진 좌우 끝에 닿기 시작하는 높이(닿지 않으면 아래 끝)를 만든다 */
-function dress(raw: HTMLCanvasElement, a: Uint8ClampedArray, lm: Pt[] | null) {
+function dress(raw: HTMLCanvasElement, a: Uint8ClampedArray, lm: Pt[] | null, box: Box, again = false) {
   const w = raw.width, h = raw.height, fg = makeCanvas(w, h); fg.g.drawImage(raw, 0, 0);
   const im = fg.g.getImageData(0, 0, w, h), I = { data: im.data, w, h };
-  cleanEdges(I, a); fg.g.putImageData(im, 0, 0);
+  // 머리 상자는 얼굴 폭의 1.28배다. 얼굴점이 있으면 그것으로 얼굴 안쪽을 정한다
+  const fw = lm ? Math.abs(lm[454].x - lm[234].x) : box.w / 1.28, oval = lm ? { x: (lm[454].x + lm[234].x) / 2, y: (lm[10].y + lm[152].y) / 2, rx: fw / 2, ry: (lm[152].y - lm[10].y) / 2 } : { x: box.x + box.w / 2, y: box.y + box.h * 0.6, rx: fw / 2, ry: box.h * 0.4 };
+  unmix(I, a, oval, fw, again); fg.g.putImageData(im, 0, 0);
   let sideY = h;
   for (let q = 0; q < h && sideY === h; q++) for (const e of [1, w - 2]) if (a[q * w + e] > 90) { sideY = q; break; }
   const map = lm ? mapFace(I, lm) : null; let calm: HTMLCanvasElement | undefined;
@@ -84,7 +87,7 @@ export async function unpack(p: Pack): Promise<Scene> {
   const [raw, mask, mask0] = await Promise.all([canvasOf(p.raw), canvasOf(p.mask), p.mask0 ? canvasOf(p.mask0) : undefined]);
   const d = (mask0 ?? mask).getContext("2d")!.getImageData(0, 0, raw.width, raw.height).data, a = new Uint8ClampedArray(raw.width * raw.height);
   for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
-  const { map, fg, calm, sideY } = dress(raw, a, p.lm);
+  const { map, fg, calm, sideY } = dress(raw, a, p.lm, p.face, true);
   return { raw, mask, mask0, fg, calm, map, sideY, at: p.at, face: p.face, found: p.found, lm: p.lm, noMatte: p.noMatte, spots: p.spots };
 }
 
@@ -103,7 +106,7 @@ export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: strin
   say("피부를 살피는 중이에요"); await paint();
   const faces = (await findFaces(raw)).filter((l) => { const m = mid(l); return m.x > box.x && m.x < box.x + box.w && m.y > box.y && m.y < box.y + box.h; });
   const lm = faces.sort((q, r) => r[152].y - r[10].y - (q[152].y - q[10].y))[0] ?? null;
-  const { I, map, fg, calm, sideY } = dress(raw, a, lm), spots = map ? findSpots(I, map) : [];
+  const { I, map, fg, calm, sideY } = dress(raw, a, lm, box), spots = map ? findSpots(I, map) : [];
   const mk = makeCanvas(w, h), md = mk.g.createImageData(w, h);
   for (let i = 0; i < a.length; i++) md.data[i * 4 + 3] = a[i];
   mk.g.putImageData(md, 0, 0);

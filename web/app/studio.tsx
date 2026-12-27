@@ -8,6 +8,7 @@ import { layout, PAPERS, type PaperKey } from "@/lib/print";
 import { clearWorks, dropWork, listWorks, MAX_WORKS, putWork, type Work } from "@/lib/works";
 import { snapSpot, type Spot } from "@/lib/retouch";
 import { blobOf, fitFile, loadPhoto, makeCanvas, PhotoError, toFile, turn, type Photo } from "@/lib/photo";
+import { lookBehind } from "@/lib/quality";
 
 type View = "home" | "camera" | "check" | "edit" | "result" | "print" | "works" | "help";
 const VIEWS: View[] = ["home", "camera", "check", "edit", "result", "print", "works", "help"];
@@ -315,12 +316,14 @@ function Check({ revive, photo, face, rot, level, setRot, box, auto, fill, found
     e.preventDefault();
     if (e.shiftKey) put(box, 0, 0, a[0] + a[1]); else put(box, a[0], a[1], 0);
   };
+  const behind = useMemo(() => { const k = Math.min(1, 160 / W), { c, g } = makeCanvas(W * k, H * k); g.drawImage(photo.canvas, 0, 0, c.width, c.height); return lookBehind(g.getImageData(0, 0, c.width, c.height).data, c.width, c.height, { x: (face.x + face.w / 2) * k, y: (face.y + face.h * 0.62) * k, rx: face.w * 0.39 * k, ry: face.h * 0.4 * k }).behind; }, [photo, face, W, H]);
   const pct = (v: number, of: number) => `${(v / of) * 100}%`;
   const out = box.x < -1 || box.y < -1 || box.x + box.w > W + 1;
   const rows: [string, string, boolean][] = [
     ["크기", q.size === "ok" ? "충분해요" : "작아서 흐릴 수 있어요", q.size === "ok"],
     ["밝기", q.light === "ok" ? "적당해요" : q.light === "dark" ? "너무 어두워요" : "너무 밝아요", q.light === "ok"],
     ["선명도", q.sharp === "ok" ? "또렷해요" : "흐릿해요", q.sharp === "ok"],
+    ...(found ? [["머리 뒤", behind === "ok" ? "깔끔해요" : behind === "dark" ? "어두워요" : behind === "side" ? "옆에 어두운 물건" : "복잡해요", behind === "ok"] as [string, string, boolean]] : []),
   ];
   return <div className="two">
     <div className="pick" ref={area} style={{ aspectRatio: `${V.w} / ${V.h}`, width: `min(100%, var(--w-photo), ${((64 * V.w) / V.h).toFixed(2)}vh)`, background: fill }}>
@@ -339,7 +342,7 @@ function Check({ revive, photo, face, rot, level, setRot, box, auto, fill, found
       <Sizes preset={preset} setPreset={setPreset} />
       {(level !== 0 || rot !== 0) && <label className="card keep"><span><b>기울어진 얼굴 바로 세우기</b><small>두 눈이 수평이 되게 사진을 {Math.abs(level || rot)}도 돌려요.</small></span><input type="checkbox" role="switch" checked={rot !== 0} onChange={(e) => setRot(e.target.checked ? level : 0)} /></label>}
       <div className="row" style={{ marginBottom: 14 }}><button className="btn s" onClick={turn}>90도 돌리기</button><button className="btn s" onClick={reset}>상자 처음으로</button></div>
-      <div className="card"><h2>사진 상태</h2><ul className="list chk">{rows.map(([n, t, ok]) => <li key={n} className={ok ? "" : "bad"}>{n}<b>{t}</b></li>)}</ul></div>
+      <div className="card"><h2>사진 상태</h2><ul className="list chk">{rows.map(([n, t, ok]) => <li key={n} className={ok ? "" : "bad"}>{n}<b>{t}</b></li>)}</ul>{found && behind !== "ok" && <p className="sm" style={{ margin: "10px 0 0" }}>이대로도 만들 수 있지만, 밝고 단순한 벽 앞에서 찍으면 머리카락 둘레가 더 깨끗해요.</p>}</div>
       <div className="row"><button className="btn w" onClick={choose}>{shot ? "다시 찍기" : "다른 사진"}</button><button className="btn" onClick={next}>다음</button></div>
     </div>
   </div>;
