@@ -210,9 +210,11 @@ export function evenSkin(im: Img, mask: Uint8ClampedArray, f: FaceMap) {
   const mu = med(U), mv = med(V), my = med(Y), rad = Math.hypot(mu, mv), ang = Math.atan2(mv, mu);
   const turn = clamp((TONE.angle - ang) * 0.65, -0.35, 0.35), big = Math.min(rad, my * TONE.max + (rad - my * TONE.max) * 0.35), tu = Math.cos(ang + turn) * big, tv = Math.sin(ang + turn) * big;
   // 피부일 가능성: 얼굴 안쪽은 믿고, 밖(목·귀)은 색이 비슷한 만큼만
-  const S = new Float32Array(n), su = blur(U, w, h, Math.max(1, fw * 0.012)), sv = blur(V, w, h, Math.max(1, fw * 0.012));
+  // 얼굴 바로 옆(귀·턱선)은 조명이 달라 색이 많이 달라도 붉은 쪽이면 피부로 본다
+  const S = new Float32Array(n), N = blur(F, w, h, fw * 0.06), su = blur(U, w, h, Math.max(1, fw * 0.012)), sv = blur(V, w, h, Math.max(1, fw * 0.012));
   for (let i = 0; i < n; i++) {
-    const g = Math.exp(-((su[i] - mu) ** 2 + (sv[i] - mv) ** 2 * 0.7) / (2 * 8 * 8)), lit = clamp((Y[i] - my * 0.28) / (my * 0.2), 0, 1);
+    const e = (su[i] - mu) ** 2 + (sv[i] - mv) ** 2 * 0.7, side = clamp(N[i] * 2.5, 0, 1) * clamp((sv[i] - mv * 0.3) / Math.max(1, mv * 0.3), 0, 1);
+    const g = Math.max(Math.exp(-e / (2 * 8 * 8)), side * Math.exp(-e / (2 * 18 * 18))), lit = clamp((Y[i] - my * 0.28) / (my * 0.2), 0, 1);
     S[i] = M[i] * lit * Math.max(g, F[i] * 0.85);
   }
   const W = blur(S, w, h, fw * 0.045), W2 = blur(S, w, h, fw * 0.17), low = (a: Float32Array, B: Float32Array, sg: number) => { const m = new Float32Array(n); for (let i = 0; i < n; i++) m[i] = a[i] * S[i]; const b = blur(m, w, h, sg); for (let i = 0; i < n; i++) b[i] = B[i] > 0.01 ? b[i] / B[i] : a[i]; return b; };

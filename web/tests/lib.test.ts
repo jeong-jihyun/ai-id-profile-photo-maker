@@ -174,3 +174,27 @@ test("피부톤 맞추기는 색 얼룩을 고르고, 밝기와 점은 지킨다
     assert.ok(red(90, 150) - red(240, 60) < gap * 0.65, "얼룩이 남음"); assert.ok(Math.abs(luma(at(240, 60)) - l0) < 3, "피부 밝기가 바뀜"); assert.ok(luma(at(200, 150)) < l0 * 0.55, "점이 사라짐");
   }
 });
+
+import { fuse } from "../lib/ai.ts";
+import { denoise } from "../lib/noise.ts";
+const disc = (w: number, h: number, x: number, y: number, r: number) => { const a = new Float32Array(w * h); for (let q = 0; q < h; q++) for (let p = 0; p < w; p++) if (Math.hypot(p - x, q - y) < r) a[q * w + p] = 1; return a; };
+test("머리 옆에 붙은 물건은 떼고, 머리카락 끝은 남기고, 얼굴에 난 구멍은 메운다", () => {
+  const w = 200, h = 200, u = disc(w, h, 100, 100, 50), m = Float32Array.from(u), at = (x: number, y: number) => y * w + x;
+  for (let y = 80; y < 120; y++) for (let x = 148; x < 185; x++) m[at(x, y)] = 1; // 뒤쪽 물건
+  for (let y = 95; y < 105; y++) for (let x = 95; x < 105; x++) m[at(x, y)] = 0; // 구멍
+  for (let x = 46; x < 51; x++) m[at(x, 100)] = 0.6; // 삐져나온 머리카락(물건 반대쪽)
+  assert.ok(fuse(m, u, w, h, 100));
+  assert.ok(m[at(170, 100)] < 0.05, `물건 ${m[at(170, 100)]}`); assert.ok(m[at(100, 100)] > 0.95); assert.ok(m[at(47, 100)] > 0.5, `머리카락 ${m[at(47, 100)]}`);
+});
+test("보조 AI가 엉뚱한 것을 고르면 따르지 않는다", () => {
+  const m = disc(200, 200, 60, 100, 40), k = Float32Array.from(m);
+  assert.equal(fuse(m, disc(200, 200, 160, 40, 25), 200, 200, 80), false); assert.deepEqual(m, k);
+});
+test("색 점은 줄이고 윤곽은 지키며, 깨끗한 사진은 그대로 둔다", () => {
+  const w = 160, h = 160, d = new Uint8ClampedArray(w * h * 4), mask = new Uint8ClampedArray(w * h).fill(255); let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647 - 0.5) * 36;
+  const clean = new Uint8ClampedArray(w * h * 4); for (let i = 0; i < w * h; i++) { const v = i % w < 80 ? 70 : 170; for (let c = 0; c < 3; c++) { clean[i * 4 + c] = v; d[i * 4 + c] = v + rnd(); } clean[i * 4 + 3] = d[i * 4 + 3] = 255; }
+  const k = Uint8ClampedArray.from(clean); assert.equal(denoise({ data: clean, w, h }, mask), false); assert.deepEqual(clean, k);
+  const err = (a: Uint8ClampedArray) => { let e = 0, n = 0; for (let y = 20; y < 140; y++) for (let x = 20; x < 140; x++) if (Math.abs(x - 80) > 8) { const i = (y * w + x) * 4; e += (a[i] - k[i]) ** 2; n++; } return Math.sqrt(e / n); };
+  const before = err(d); assert.ok(denoise({ data: d, w, h }, mask)); assert.ok(err(d) < before * 0.45, `${before} → ${err(d)}`);
+  let L = 0, R = 0; for (let y = 20; y < 140; y++) { L += d[(y * w + 76) * 4]; R += d[(y * w + 83) * 4]; } assert.ok((R - L) / 120 > 85, `윤곽 ${(R - L) / 120}`);
+});

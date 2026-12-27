@@ -413,6 +413,7 @@ function Edit({ scene, fit, look, setLook, preset, setPreset, cuts, addCut, drop
           pickMine={(i) => setLook((l) => ({ ...l, mood: `m${i}`, bg: mine[i].bg, dir: mine[i].dir, keepBg: false, fix: { ...l.fix, face: mine[i].face } }))}
           keep={() => setLook((l) => ({ ...l, keepBg: true }))} />
         <p className="sm">{look.keepBg ? "찍은 배경을 그대로 두고 얼굴만 정리해요." : isMood(look.mood) ? MOODS[look.mood].tip : look.mood === "my" ? "지금은 직접 연출한 배경이에요. 위에서 고르면 그 분위기로 바뀝니다." : "내가 저장한 연출이에요."}</p>
+        {!look.keepBg && !scene.noMatte && <button className="btn s" style={{ marginBottom: 12 }} onClick={() => setBrush(true)}>배경이 남았으면 직접 지우기</button>}
       </>}
       {zoom && <>
         <div className="opts n4">{Object.entries(QUICK).map(([k, q]) => <button key={k} aria-pressed={!Object.values(look.off).some(Boolean) && JSON.stringify(q.fix) === JSON.stringify(look.fix)} onClick={() => { mark(); setLook((l) => ({ ...l, fix: { ...q.fix }, off: {} })); }}>{q.name}</button>)}</div>

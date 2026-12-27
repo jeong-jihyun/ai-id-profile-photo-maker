@@ -2,6 +2,7 @@
 import { COMP, frame, levelAngle, presetOf, PRESETS, type Box, type Comp, type Fit, type PresetKey } from "./crop.ts";
 import { findFaces, matte, type Pt } from "./ai.ts";
 import { blobOf, canvasOf, makeCanvas, type Photo } from "./photo.ts";
+import { denoise } from "./noise.ts";
 import { cleanEdges, evenSkin, findSpots, heal, mapFace, underEyes, type FaceMap, type Spot } from "./retouch.ts";
 
 export type MoodKey = "pure" | "sky" | "lgray" | "dgray" | "greige" | "coral" | "rose";
@@ -44,7 +45,7 @@ export const AMT = 50;
 export const on = (l: Look, k: FixKey) => (l.off[k] ? NONE[k] : NONE[k] + ((l.fix[k] - NONE[k]) * l.amt) / 100);
 
 /** 얼굴 둘레를 잘라 AI로 분석해 둔 작업판. 이후 편집은 모두 여기서 한다 */
-export type Scene = { raw: HTMLCanvasElement; fg: HTMLCanvasElement; mask: HTMLCanvasElement; face: Box; lm: Pt[] | null; map: FaceMap | null; spots: Spot[]; found: Box; noMatte: boolean; /** 손으로 다듬기 전의 경계 */ mask0?: HTMLCanvasElement; sideY: number; /** 작업판이 원본 사진의 어디인지 */ at: { x: number; y: number; k: number } };
+export type Scene = { raw: HTMLCanvasElement; fg: HTMLCanvasElement; /** 어두운 사진의 색 점을 줄인 것. 깨끗한 사진이면 없다 */ calm?: HTMLCanvasElement; mask: HTMLCanvasElement; face: Box; lm: Pt[] | null; map: FaceMap | null; spots: Spot[]; found: Box; noMatte: boolean; /** 손으로 다듬기 전의 경계 */ mask0?: HTMLCanvasElement; sideY: number; /** 작업판이 원본 사진의 어디인지 */ at: { x: number; y: number; k: number } };
 
 /** 무거운 계산 전에 안내 문구가 화면에 먼저 그려지게 한다 */
 export const paint = () => new Promise<void>((ok) => setTimeout(ok, 40));
@@ -68,7 +69,9 @@ function dress(raw: HTMLCanvasElement, a: Uint8ClampedArray, lm: Pt[] | null) {
   cleanEdges(I, a); fg.g.putImageData(im, 0, 0);
   let sideY = h;
   for (let q = 0; q < h && sideY === h; q++) for (const e of [1, w - 2]) if (a[q * w + e] > 90) { sideY = q; break; }
-  return { I, map: lm ? mapFace(I, lm) : null, fg: fg.c, sideY };
+  const map = lm ? mapFace(I, lm) : null; let calm: HTMLCanvasElement | undefined;
+  if (denoise(I, a)) { const c = makeCanvas(w, h); c.g.putImageData(im, 0, 0); calm = c.c; }
+  return { I, map, fg: fg.c, calm, sideY };
 }
 
 /** 내 작업에 넣을 작업판. 다시 열 때 AI를 돌리지 않도록 지운 배경과 얼굴점까지 담는다 */
@@ -81,8 +84,8 @@ export async function unpack(p: Pack): Promise<Scene> {
   const [raw, mask, mask0] = await Promise.all([canvasOf(p.raw), canvasOf(p.mask), p.mask0 ? canvasOf(p.mask0) : undefined]);
   const d = (mask0 ?? mask).getContext("2d")!.getImageData(0, 0, raw.width, raw.height).data, a = new Uint8ClampedArray(raw.width * raw.height);
   for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
-  const { map, fg, sideY } = dress(raw, a, p.lm);
-  return { raw, mask, mask0, fg, map, sideY, at: p.at, face: p.face, found: p.found, lm: p.lm, noMatte: p.noMatte, spots: p.spots };
+  const { map, fg, calm, sideY } = dress(raw, a, p.lm);
+  return { raw, mask, mask0, fg, calm, map, sideY, at: p.at, face: p.face, found: p.found, lm: p.lm, noMatte: p.noMatte, spots: p.spots };
 }
 
 /** face: 사진 좌표의 머리 상자. auto면 배경을 지운 뒤 머리 끝을 다시 재어 상자를 다듬는다 */
@@ -96,11 +99,11 @@ export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: strin
   const w = raw.width, h = raw.height, box: Box = { x: (face.x - x) * k, y: (face.y - y) * k, w: face.w * k, h: face.h * k };
   say("배경을 지우는 중이에요"); await paint();
   let noMatte = false;
-  const a = await matte(raw, (n) => say(n < 100 ? `배경 지우기 AI를 받는 중이에요 ${n}%\n처음 한 번만 받아요` : "배경을 지우는 중이에요")).catch((e) => { console.warn("배경 지우기 실패", e); noMatte = true; return new Uint8ClampedArray(w * h).fill(255); });
+  const a = await matte(raw, (n) => say(n < 100 ? `배경 지우기 AI를 받는 중이에요 ${n}%\n처음 한 번만 받아요` : "배경을 지우는 중이에요"), box.w).catch((e) => { console.warn("배경 지우기 실패", e); noMatte = true; return new Uint8ClampedArray(w * h).fill(255); });
   say("피부를 살피는 중이에요"); await paint();
   const faces = (await findFaces(raw)).filter((l) => { const m = mid(l); return m.x > box.x && m.x < box.x + box.w && m.y > box.y && m.y < box.y + box.h; });
   const lm = faces.sort((q, r) => r[152].y - r[10].y - (q[152].y - q[10].y))[0] ?? null;
-  const { I, map, fg, sideY } = dress(raw, a, lm), spots = map ? findSpots(I, map) : [];
+  const { I, map, fg, calm, sideY } = dress(raw, a, lm), spots = map ? findSpots(I, map) : [];
   const mk = makeCanvas(w, h), md = mk.g.createImageData(w, h);
   for (let i = 0; i < a.length; i++) md.data[i * 4 + 3] = a[i];
   mk.g.putImageData(md, 0, 0);
@@ -110,22 +113,24 @@ export async function prepare(p: Photo, face: Box, auto: boolean, say: (m: strin
     for (; crown > 0; crown--) { let n = 0, t = 0; for (let q = Math.floor(mx - r); q < mx + r; q += 2) { t++; if (a[crown * w + q] > 150) n++; } if (n < t * 0.3) break; }
     head = headBox(lm, w, h, crown);
   }
-  return { at: { x, y, k }, sideY, noMatte, raw, fg, mask: mk.c, face: head, lm, map, spots, found: { x: head.x / k + x, y: head.y / k + y, w: head.w / k, h: head.h / k } };
+  return { at: { x, y, k }, sideY, noMatte, raw, fg, calm, mask: mk.c, face: head, lm, map, spots, found: { x: head.x / k + x, y: head.y / k + y, w: head.w / k, h: head.h / k } };
 }
 
 const cache = new WeakMap<Scene, { key: string; heal: HTMLCanvasElement; both: HTMLCanvasElement; even: HTMLCanvasElement | null }>();
 /** 잡티·흉터·다크서클을 고친 사람 그림(배경 포함). 끝까지 고친 그림을 한 번 만들어 두고, 보정 정도만큼 겹쳐 빠르게 조절한다 */
 function skinDone(s: Scene, l: Look): HTMLCanvasElement {
-  if (!s.map) return s.fg;
+  const base = s.calm ?? s.fg, calm = s.calm ? Math.min(1, l.amt / 40) : 0;
+  const plain = () => { if (!calm) return s.fg; if (calm === 1) return base; const { c, g } = makeCanvas(s.fg.width, s.fg.height); g.drawImage(s.fg, 0, 0); g.globalAlpha = calm; g.drawImage(base, 0, 0); return c; };
+  if (!s.map) return plain();
   const list = l.spots.filter((t) => !t.keep && on(l, t.kind === "scar" ? "scar" : "spot") > 0), dark = Math.min(1, on(l, "dark") / 100);
   // 잡티는 반쯤 남으면 얼룩처럼 보여, 정도가 60%만 되어도 완전히 지운다
   const wipe = list.length ? Math.min(1, l.amt / 60) : 0;
   // 피부톤은 반만 맞으면 오히려 얼룩져 보여, 정도가 60%만 되어도 다 맞춘다
   const even = (on({ ...l, amt: 100 }, "even") / 100) * Math.min(1, l.amt / 60);
-  if (!wipe && !dark && !even) return s.fg;
+  if (!wipe && !dark && !even) return plain();
   const key = JSON.stringify([list.map((t) => [t.x | 0, t.y | 0]), dark > 0]); let hit = cache.get(s);
   if (hit?.key !== key) {
-    const a = makeCanvas(s.fg.width, s.fg.height), b = makeCanvas(s.fg.width, s.fg.height); a.g.drawImage(s.fg, 0, 0);
+    const a = makeCanvas(s.fg.width, s.fg.height), b = makeCanvas(s.fg.width, s.fg.height); a.g.drawImage(base, 0, 0);
     const im = a.g.getImageData(0, 0, a.c.width, a.c.height), I = { data: im.data, w: a.c.width, h: a.c.height };
     heal(I, list, s.map.fw, s.map); a.g.putImageData(im, 0, 0);
     if (s.lm) underEyes(I, s.lm, s.map.fw, 1);
@@ -137,7 +142,7 @@ function skinDone(s: Scene, l: Look): HTMLCanvasElement {
     for (let i = 0; i < a.length; i++) a[i] = m[i * 4 + 3];
     evenSkin({ data: im.data, w: e.c.width, h: e.c.height }, a, s.map); e.g.putImageData(im, 0, 0); hit!.even = e.c;
   }
-  const { c, g } = makeCanvas(s.fg.width, s.fg.height); g.drawImage(s.fg, 0, 0);
+  const { c, g } = makeCanvas(s.fg.width, s.fg.height); g.drawImage(plain(), 0, 0);
   if (wipe) { g.globalAlpha = wipe; g.drawImage(hit!.heal, 0, 0); }
   if (dark) { g.globalAlpha = dark; g.drawImage(hit!.both, 0, 0); }
   if (even) { g.globalAlpha = even; g.drawImage(hit!.even!, 0, 0); }
@@ -151,16 +156,18 @@ function tone(g: CanvasRenderingContext2D, w: number, h: number, l: Look, lum: n
   const D = l.dir / 100;
   const b = on(l, "br") / 100, k = 1 + on(l, "con") / 70, t = on(l, "tmp") * 0.9, A = on(l, "face");
   if (b === 1 && k === 1 && !t && !A && !D) return;
-  const im = g.getImageData(0, 0, w, h), a = im.data, L0 = Math.max(60, Math.min(215, lum)), e60 = Math.max(0.45, Math.min(0.97, Math.log(0.765) / Math.log(L0 / 255))), E = 1 - ((1 - e60) * A) / 60;
+  // 피부인지는 둘레 색으로 판단한다. 점 하나씩 보면 어두운 사진에서 색이 튄 점만 덜 밝아져 얼룩이 된다
+  const sm = Math.max(2, Math.round(w / 150)), lo = makeCanvas(w / sm, h / sm), hi2 = makeCanvas(w, h); lo.g.drawImage(g.canvas, 0, 0, lo.c.width, lo.c.height); hi2.g.drawImage(lo.c, 0, 0, w, h);
+  const im = g.getImageData(0, 0, w, h), a = im.data, m0 = hi2.g.getImageData(0, 0, w, h).data, L0 = Math.max(60, Math.min(215, lum)), e60 = Math.max(0.45, Math.min(0.97, Math.log(0.765) / Math.log(L0 / 255))), E = 1 - ((1 - e60) * A) / 60;
   for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) {
     if (!a[i + 3]) continue;
     let R = a[i], G = a[i + 1], B = a[i + 2];
     if (A) {
       const q = 0.3 * R + 0.59 * G + 0.11 * B, s = Math.max(0, Math.min(1, (q - L0 * 0.38) / (L0 * 0.4)));
       // 붉은 기가 있는 피부에 집중하고, 회색인 머리카락 윤기와 흰 옷은 조금만 밝힌다
-      const skin = Math.max(0, Math.min(1, ((R - B) / Math.max(1, q) - 0.06) / 0.14)), far = Math.max(0.35, Math.min(1, 1.75 - (Math.hypot(x - fx, y - fy) / fr) * 0.6)), z = s * (0.3 + 0.7 * skin) * (far + (1 - far) * skin * 0.8); // 목도 피부면 얼굴과 함께 밝힌다
+      const skin = Math.max(0, Math.min(1, ((m0[i] - m0[i + 2]) / Math.max(1, 0.3 * m0[i] + 0.59 * m0[i + 1] + 0.11 * m0[i + 2]) - 0.06) / 0.14)), far = Math.max(0.35, Math.min(1, 1.75 - (Math.hypot(x - fx, y - fy) / fr) * 0.6)), z = s * (0.3 + 0.7 * skin) * (far + (1 - far) * skin * 0.8); // 목도 피부면 얼굴과 함께 밝힌다
       const n = 255 * Math.pow(q / 255, 1 - (1 - E) * z), hi = Math.max(R, G, B) - q; // 밝아지는 만큼 색까지 진해지면 주황빛으로 떠서, 색은 덜 올린다(입술은 예외)
-      const c = Math.min(Math.pow(n / Math.max(1, q), 0.55 + 0.45 * Math.max(0, Math.min(1, ((R - G) / Math.max(1, q) - 0.3) / 0.1))), hi > 0 ? Math.max(0, 251 - n) / hi : 9);
+      const c = Math.min(Math.pow(n / Math.max(1, q), 0.55 + 0.45 * Math.max(0, Math.min(1, ((m0[i] - m0[i + 1]) / Math.max(1, 0.3 * m0[i] + 0.59 * m0[i + 1] + 0.11 * m0[i + 2]) - 0.3) / 0.1))), hi > 0 ? Math.max(0, 251 - n) / hi : 9);
       R = n + (R - q) * c; G = n + (G - q) * c; B = n + (B - q) * c;
     }
     if (D) { // 한쪽은 밝게, 반대쪽은 살짝 그늘지게
